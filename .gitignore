@@ -1,0 +1,22 @@
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Downloaded Windows engine binaries (run scripts/setup-windows-tools.ps1)
+tools/bin/*.exe
+tools/bin/*.dll
+tools/bin/*.txt
+build-*.log
+
+# Local tool staging and verification output
+.tools-tmp/
+docs/screenshots/*.tmp.png
