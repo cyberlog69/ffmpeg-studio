@@ -209,6 +209,10 @@ Recorded on December 29, 2026 on Windows with the toolchain above.
 - Android downloads use the bundled youtubedl-android library and its FFmpeg build; browser cookies and in-app tool installation are Windows desktop features. The Android UI hides or explains those options from the engine capabilities.
 - The Android APKs are large because every ABI carries FFmpeg and Python based yt-dlp binaries.
 
+## Security
+
+See [SECURITY.md](SECURITY.md) for supported versions, scope and how to report a vulnerability privately.
+
 ## License
 
 No license file is included yet. Treat the repository as source available until one is added.

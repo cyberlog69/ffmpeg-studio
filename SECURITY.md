@@ -1,21 +1,48 @@
 # Security Policy
 
+FFmpeg Studio is a local desktop and Android workbench that builds FFmpeg and yt-dlp commands from your inputs. It does not host a server and does not collect telemetry.
+
 ## Supported Versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Security fixes land on the latest `master` branch and on the newest released version. Older snapshots are not maintained.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+| Version | Supported |
+| --- | --- |
+| Latest `master` and 1.x builds | Yes |
+| Older snapshots | No |
 
 ## Reporting a Vulnerability
 
-Use this section to tell people how to report a vulnerability.
+Do not open a public issue for a vulnerability.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Use GitHub private vulnerability reporting on this repository: open the **Security** tab, choose **Report a vulnerability**, and describe:
+
+- Which app is affected: Windows desktop (`desktop-rust`) or Android (`composeApp`).
+- The version or commit you tested.
+- Steps to reproduce, the expected impact and any proof of concept.
+- The affected function or file if you already traced it.
+
+If private reporting is not available on the repository, open a minimal public issue that asks for a private channel without disclosing details.
+
+Expect an initial reply on a best effort basis, usually within 7 days. If the report is accepted, a fix is prepared on `master` and the advisory is published once a patched build is available. If it is declined, the reply explains why, for example out of scope or not reproducible.
+
+## Scope
+
+In scope:
+
+- Command construction in `desktop-rust/src/commands.rs` and `composeApp/src/commonMain/.../core/CommandBuilder.kt`, including argument injection through paths, URLs, metadata, filters or extra arguments.
+- Tool discovery and installation in `desktop-rust/src/engine.rs`, including archive extraction and update checks.
+- Android engine handling in `composeApp/src/androidMain/.../AndroidEngine.kt` and file picking.
+- Local settings persistence and unexpected network requests from either app.
+
+Out of scope:
+
+- Vulnerabilities in FFmpeg, ffprobe, yt-dlp, the Android youtubedl-android library, or the sites yt-dlp downloads from. Report those upstream.
+- A user explicitly pasting hostile extra arguments into the Advanced or Extra arguments fields, since those fields are passed through by design.
+- Physical access attacks against an unlocked device.
+
+## Safe Defaults
+
+- Tools are downloaded only from official project release URLs configured in the app and setup script.
+- The desktop app runs binaries from `FFMPEG_STUDIO_TOOLS_DIR`, the repository `tools/bin`, next to the executable, `%LOCALAPPDATA%\FFmpegStudio\tools` or `PATH`, in that order. Keep those folders writable only by trusted users.
+- Downloads and conversions run locally. No media or links are sent anywhere by the app itself.
