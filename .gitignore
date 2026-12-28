@@ -17,6 +17,9 @@ tools/bin/*.dll
 tools/bin/*.txt
 build-*.log
 
+# Rust build output
+desktop-rust/target/
+
 # Local tool staging and verification output
 .tools-tmp/
 docs/screenshots/*.tmp.png

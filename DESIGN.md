@@ -42,7 +42,7 @@ No all-caps tracking tricks. Log and command blocks are the only places where mo
 ## Layout and components
 
 - One shell for both platforms. A left navigation rail appears at 920 dp and wider; a bottom navigation bar appears below that. The same four destinations exist in both: Convert, Download, Jobs, Settings.
-- Screens widen to a 1120 dp reading column. Convert and Download become two-column workbenches at 1000 dp and wider: options on the left, a sticky command preview, validation and primary action on the right. On phones the preview follows the options.
+- Screens widen to a 920 dp reading column for Settings. Convert and Download become two-column workbenches at 960 dp and wider: options on the left, a command preview, validation and primary action on the right. On narrow windows the preview follows the options.
 - Surfaces are 16 dp rounded cards with a 1 dp `outlineVariant` border and no shadow, except the command preview which sits one elevation higher through color, not shadow.
 - Inputs and dropdowns are 12 dp rounded. Pills are reserved for state chips, never for whole forms.
 - Each option group is a collapsible section. Collapsed sections keep a one-line summary of the active settings, so a glance down the column tells the whole recipe.
@@ -55,3 +55,30 @@ No all-caps tracking tricks. Log and command blocks are the only places where mo
 - Every interactive control is wired. There are no "coming soon" controls.
 - No em dashes in interface text. Use commas, periods, colons or parentheses.
 - No invented counters, performance claims, testimonials or logos. The mark is the product name set in serif type plus an "FS" monogram in the rail.
+
+## Platform implementation
+
+- Windows desktop: Rust crate `desktop-rust` using egui and eframe with the palette above hard-coded as `LIGHT` and `DARK` in `theme.rs`. Serif and sans faces come from the Windows font stack (Georgia, Segoe UI, Consolas) and the Material Icons Round font is embedded from `desktop-rust/assets`. The window title bar follows the in-app theme through the viewport theme command.
+- Android: Kotlin Compose Material 3 in `composeApp`, with light and dark Workshop Paper schemes, Material Rounded icons and dynamic colour from the wallpaper on Android 12 and later when the user picks Follow system. Dynamic colour is not offered on the Windows desktop build.
+- Both builds share the same section grammar, labels, helper text, validation messages and command preview. Where a platform cannot support an action (browser cookies on Android, choosing a folder on Android), the UI explains it instead of showing a dead control.
+
+## Contrast checks
+
+WCAG 2.1 relative luminance ratios computed from the palette values in `desktop-rust/src/theme.rs`. AA needs 4.5:1 for normal text.
+
+| Pair | Light | Dark |
+| --- | --- | --- |
+| Body ink on background | 15.67:1 | 14.20:1 |
+| Body ink on card surface | 15.05:1 | 13.10:1 |
+| Muted label on background | 8.77:1 | n/a |
+| Muted label on card surface | 8.42:1 | 9.82:1 |
+| Primary button label on copper | 6.76:1 | 7.66:1 |
+| Selected chip text on copper container | 12.19:1 | 7.15:1 |
+| Done pill text on moss container | 11.57:1 | 7.23:1 |
+| Error banner text on error container | 13.26:1 | 7.24:1 |
+| Error text on card surface | 6.02:1 | 9.95:1 |
+| Code text on command background | 13.56:1 | 15.58:1 |
+| Muted code text on command background | 9.52:1 | 9.99:1 |
+| Accent code text on command background | 9.32:1 | 11.37:1 |
+
+All pairs exceed the AA threshold. Body and card text also exceed AAA (7:1).
