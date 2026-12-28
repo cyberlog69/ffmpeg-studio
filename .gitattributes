@@ -1,0 +1,4 @@
+# Keep shell entry points LF so Linux and macOS runners can execute them.
+gradlew text eol=lf
+*.sh text eol=lf
+
