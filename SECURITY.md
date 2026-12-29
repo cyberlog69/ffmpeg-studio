@@ -1,6 +1,6 @@
 # Security Policy
 
-FFmpeg Studio is a local desktop and Android workbench that builds FFmpeg and yt-dlp commands from your inputs. It does not host a server and does not collect telemetry.
+FFmpeg Studio is a local desktop and Android workbench that builds FFmpeg and yt-dlp commands from your inputs. The Android app builds FFmpeg commands only and has no yt-dlp download feature. It does not host a server and does not collect telemetry.
 
 ## Supported Versions
 
@@ -30,7 +30,7 @@ Expect an initial reply on a best effort basis, usually within 7 days. If the re
 
 In scope:
 
-- Command construction in `desktop-rust/src/commands.rs` and `composeApp/src/commonMain/.../core/CommandBuilder.kt`, including argument injection through paths, URLs, metadata, filters or extra arguments.
+- Command construction in `desktop-rust/src/commands.rs` and `composeApp/src/commonMain/.../core/CommandBuilder.kt`, including argument injection through paths, URLs, metadata, filters, concat lists, split ranges or extra arguments.
 - Tool discovery and installation in `desktop-rust/src/engine.rs`, including archive extraction and update checks.
 - Android engine handling in `composeApp/src/androidMain/.../AndroidEngine.kt` and file picking.
 - Local settings persistence and unexpected network requests from either app.
@@ -45,4 +45,4 @@ Out of scope:
 
 - Tools are downloaded only from official project release URLs configured in the app and setup script.
 - The desktop app runs binaries from `FFMPEG_STUDIO_TOOLS_DIR`, the repository `tools/bin`, next to the executable, `%LOCALAPPDATA%\FFmpegStudio\tools` or `PATH`, in that order. Keep those folders writable only by trusted users.
-- Downloads and conversions run locally. No media or links are sent anywhere by the app itself.
+- Downloads (desktop only), conversions, combines and splits run locally. No media or links are sent anywhere by the app itself.

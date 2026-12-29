@@ -26,10 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CallMerge
+import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -84,7 +85,7 @@ fun JobsScreen(
             EmptyState(
                 icon = Icons.Rounded.History,
                 title = "No jobs yet",
-                body = "Conversions and downloads appear here with live progress, the exact command, the full log and the file each one saved.",
+                body = "Conversions, combinations and splits appear here with live progress, the exact command, the full log and every file each one saved.",
                 modifier = Modifier.widthIn(max = 760.dp),
                 actions = {
                     SecondaryButton(
@@ -93,9 +94,14 @@ fun JobsScreen(
                         icon = Icons.Rounded.Movie,
                     )
                     SecondaryButton(
-                        text = "Download media",
-                        onClick = { controller.selectTab(AppTab.DOWNLOAD) },
-                        icon = Icons.Rounded.Download,
+                        text = "Combine files",
+                        onClick = { controller.selectTab(AppTab.COMBINE) },
+                        icon = Icons.Rounded.CallMerge,
+                    )
+                    SecondaryButton(
+                        text = "Split a file",
+                        onClick = { controller.selectTab(AppTab.SPLIT) },
+                        icon = Icons.Rounded.CallSplit,
                     )
                 },
             )

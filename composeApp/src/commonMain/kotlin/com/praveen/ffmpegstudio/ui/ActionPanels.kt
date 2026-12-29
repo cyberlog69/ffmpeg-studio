@@ -36,7 +36,7 @@ import com.praveen.ffmpegstudio.core.StudioState
 import com.praveen.ffmpegstudio.core.ValidationResult
 
 /**
- * Primary focal card on Convert and Download: the exact command in a dark ink block,
+ * Primary focal card on Convert, Combine and Split: the exact command in a dark ink block,
  * with a copy button and the destination it writes to.
  */
 @Composable
@@ -142,7 +142,7 @@ fun ValidationCard(
     }
 }
 
-/** Shared output folder row for Convert and Download. */
+/** Shared output folder row for Convert, Combine and Split. */
 @Composable
 fun OutputFolderRow(
     controller: AppController,

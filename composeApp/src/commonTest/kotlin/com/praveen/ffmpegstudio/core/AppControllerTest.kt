@@ -11,60 +11,49 @@ import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private class FakeEngine : Engine {
     override val platformName: String = "Windows"
     override val supportsDynamicColor: Boolean = false
-    override val supportsBrowserCookies: Boolean = true
     override val supportsDirectoryPicker: Boolean = true
     override val supportsToolInstall: Boolean = true
     override val defaultOutputLabel: String = "Videos/FFmpegStudio"
 
     val ffmpegCalls = mutableListOf<List<String>>()
-    val ytCalls = mutableListOf<List<String>>()
     val cancelledIds = mutableListOf<String>()
+    val writtenFiles = mutableMapOf<String, String>()
+    val deletedFiles = mutableListOf<String>()
     var ffmpegResult = EngineResult(0, savedPaths = listOf("out/output.mp4"))
-    var ytResult = EngineResult(0, savedPaths = listOf("out/clip.mp4"))
     var ffmpegReady = true
-    var ytReady = true
     var holdFfmpeg = false
     var holdGate = CompletableDeferred<Unit>()
-    var fetchResult = VideoInfo(
-        id = "abc",
-        title = "Sample clip",
-        uploader = "Channel",
-        durationSeconds = 65.0,
-        thumbnailUrl = null,
-        webpageUrl = "https://example.com/watch?v=abc",
-        extractor = "Youtube",
-        formats = listOf(VideoFormatInfo("137", "mp4", 1920, 1080, 30.0, "avc1", "none", 30_000_000, "1080p", 2500.0, null)),
-    )
-    var fetchFailure: Throwable? = null
     var duration: Double? = 12.0
+    var segmentOutputs: List<String> = emptyList()
 
     override fun defaultOutputDir(): String = "out"
     override fun newFfmpegTarget(outputDir: String, fileName: String): OutputTarget = OutputTarget("$outputDir/$fileName", "$outputDir/$fileName")
-    override fun newYtDlpTarget(outputDir: String): OutputTarget = OutputTarget(outputDir, outputDir)
     override fun resolvePath(displayPath: String): String = displayPath.trim().removeSurrounding("\"")
     override fun displayNameFor(path: String): String = path
+
+    override fun writeTextFile(actualPath: String, content: String) {
+        writtenFiles[actualPath] = content
+    }
+
+    override fun deleteFile(actualPath: String) {
+        deletedFiles += actualPath
+    }
+
+    override fun listOutputs(dir: String, prefix: String, extension: String): List<String> = segmentOutputs
 
     override suspend fun inspectTools(): ToolStatus = ToolStatus(
         ffmpeg = if (ffmpegReady) ToolInfo("ffmpeg.exe", "ffmpeg test") else null,
         ffprobe = if (ffmpegReady) ToolInfo("ffprobe.exe", "ffprobe test") else null,
-        ytDlp = if (ytReady) ToolInfo("yt-dlp.exe", "yt-dlp test") else null,
         canInstall = true,
     )
 
     override suspend fun installTools(onLine: (String) -> Unit): ToolStatus = inspectTools()
-    override suspend fun updateYtDlp(onLine: (String) -> Unit): ToolStatus = inspectTools()
-
-    override suspend fun fetchInfo(url: String, jobId: String): VideoInfo {
-        fetchFailure?.let { throw it }
-        return fetchResult
-    }
 
     override suspend fun probeDuration(actualInputPath: String): Double? = duration
 
@@ -81,17 +70,6 @@ private class FakeEngine : Engine {
         if (holdFfmpeg) holdGate.await()
         // Real engines report the output path they passed to FFmpeg.
         return if (ffmpegResult.exitCode == 0) ffmpegResult.copy(savedPaths = listOf(args.last())) else ffmpegResult
-    }
-
-    override suspend fun executeYtDlp(
-        jobId: String,
-        args: List<String>,
-        onLine: (String) -> Unit,
-        onProgress: (Float?, String) -> Unit,
-    ): EngineResult {
-        synchronized(ytCalls) { ytCalls += args }
-        onLine("[download]  50.0% of 1.00MiB at 1.00MiB/s ETA 00:01")
-        return ytResult
     }
 
     override fun cancel(jobId: String): Boolean {
@@ -181,15 +159,15 @@ class AppControllerTest {
 
     @Test
     fun missingToolsBlockStart() {
-        val engine = FakeEngine().apply { ffmpegReady = false; ytReady = false }
+        val engine = FakeEngine().apply { ffmpegReady = false }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val controller = AppController(engine, InMemoryKeyValueStore(), scope)
         try {
             runBlocking { withTimeout(3000) { controller.state.first { !it.tools.loading } } }
             controller.setInputPath("in.mp4")
             controller.startFfmpeg()
-            controller.updateYtSpec { it.copy(url = "https://example.com/v") }
-            controller.startYtDlp()
+            controller.updateCombine { it.copy(inputs = listOf("a.mp4", "b.mp4")) }
+            controller.startCombine()
             assertTrue(controller.state.value.jobs.isEmpty())
             assertFalse(controller.state.value.tools.ffmpegReady)
         } finally {
@@ -243,69 +221,127 @@ class AppControllerTest {
     }
 
     @Test
-    fun downloadLookupThenStartUsesTitleAndActualOutputDir() {
+    fun successfulCombineWritesListRunsConcatAndCleansUp() {
         val h = readyHarness()
         try {
-            h.controller.updateYtSpec { it.copy(url = "  https://example.com/watch?v=abc  ", quality = "1080", mergeContainer = "mp4") }
-            h.controller.lookupInfo()
-            val loaded = runBlocking {
-                withTimeout(3000) { h.controller.state.first { it.info is InfoState.Ready } }
+            h.controller.updateCombine {
+                it.copy(inputs = listOf("a.mp4", "b.mp4"), outputName = "Full: Movie", container = "mp4", mode = CombineMode.COPY)
             }
-            assertEquals("Sample clip", loaded.selectedInfo?.title)
-            assertEquals(1, loaded.selectedInfo?.formats?.size)
-
-            val format = loaded.selectedInfo!!.formats.first()
-            h.controller.selectFormat(format)
-            h.controller.startYtDlp()
+            h.controller.startCombine()
             val done = runBlocking {
                 withTimeout(4000) {
                     h.controller.state.first { s -> s.jobs.isNotEmpty() && s.jobs.first().status == JobStatus.SUCCEEDED }
                 }
             }
             val job = done.jobs.first()
-            assertEquals(JobKind.YTDLP, job.kind)
-            assertEquals("Sample clip", job.title)
-            assertEquals(listOf("out/clip.mp4"), job.outputPaths)
-            val args = h.engine.ytCalls.single()
-            assertEquals("https://example.com/watch?v=abc", args.last())
-            assertTrue(args.containsAll(listOf("-f", "137+bestaudio/137/best")))
-            assertTrue(args.containsAll(listOf("-P", "out")))
+            assertEquals(JobKind.COMBINE, job.kind)
+            assertEquals("Full_ Movie.mp4 from 2 files", job.title)
+            assertEquals(listOf("out/Full_ Movie.mp4"), job.outputPaths)
+            val args = h.engine.ffmpegCalls.single()
+            assertEquals("out/Full_ Movie.mp4", args.last())
+            assertTrue(args.containsAll(listOf("-f", "concat", "-safe", "0")))
+            assertTrue(args.containsAll(listOf("-c", "copy")))
+            val listPath = "out/Full_ Movie.concat.txt"
+            val content = h.engine.writtenFiles[listPath]
+            assertTrue(content != null && content.contains("file 'a.mp4'") && content.contains("file 'b.mp4'"))
+            assertTrue(h.engine.deletedFiles.contains(listPath))
         } finally {
             h.close()
         }
     }
 
     @Test
-    fun editingUrlClearsLookupAndSelectedFormat() {
+    fun combineReencodeUsesLibx264AndRejectsFewerThanTwoInputs() {
         val h = readyHarness()
         try {
-            h.controller.updateYtSpec { it.copy(url = "https://example.com/watch?v=abc") }
-            h.controller.lookupInfo()
-            runBlocking { withTimeout(3000) { h.controller.state.first { it.info is InfoState.Ready } } }
-            h.controller.selectFormat(h.controller.state.value.selectedInfo!!.formats.first())
-            assertNotNull(h.controller.state.value.ytSpec.formatId.ifEmpty { null })
-            h.controller.updateYtSpec { it.copy(url = "https://example.com/watch?v=other") }
-            val state = h.controller.state.value
-            assertTrue(state.info is InfoState.Idle)
-            assertEquals("", state.ytSpec.formatId)
-        } finally {
-            h.close()
-        }
-    }
-
-    @Test
-    fun lookupFailureBecomesErrorState() {
-        val h = readyHarness()
-        try {
-            h.engine.fetchFailure = EngineException("ERROR: Unsupported URL: https://example.com/nope")
-            h.controller.updateYtSpec { it.copy(url = "https://example.com/nope") }
-            h.controller.lookupInfo()
-            val state = runBlocking {
-                withTimeout(3000) { h.controller.state.first { it.info is InfoState.Error } }
+            h.controller.updateCombine {
+                it.copy(inputs = listOf("a.mp4", "b.mp4"), mode = CombineMode.REENCODE, quality = 23, preset = "medium")
             }
-            val error = state.info as InfoState.Error
-            assertTrue(error.message.contains("Unsupported URL"))
-            assertEquals("https://example.com/nope", error.lookupUrl)
+            val spec = h.controller.state.value.combineSpec
+            val args = CombineCommands.buildArgs(spec, "out/combined.concat.txt", "out/combined.mp4")
+            assertTrue(args.containsAll(listOf("-c:v", "libx264")))
+            assertTrue(args.containsAll(listOf("-c:a", "aac")))
+            assertTrue(args.containsAll(listOf("-movflags", "+faststart")))
+
+            h.controller.updateCombine { it.copy(inputs = listOf("a.mp4")) }
+            h.controller.startCombine()
+            assertTrue(h.controller.state.value.jobs.isEmpty())
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun successfulSplitSegmentsReportsScannedOutputs() {
+        val h = readyHarness()
+        try {
+            h.engine.segmentOutputs = listOf("out/part-01.mp4", "out/part-02.mp4")
+            h.controller.updateSplit {
+                it.copy(input = "in.mp4", outputName = "part", container = "mp4", segmentSeconds = "30", mode = SplitMode.SEGMENTS)
+            }
+            h.controller.startSplit()
+            val done = runBlocking {
+                withTimeout(4000) {
+                    h.controller.state.first { s -> s.jobs.isNotEmpty() && s.jobs.first().status == JobStatus.SUCCEEDED }
+                }
+            }
+            val job = done.jobs.first()
+            assertEquals(JobKind.SPLIT, job.kind)
+            assertEquals("Split in.mp4 into 30s segments", job.title)
+            assertEquals(listOf("out/part-01.mp4", "out/part-02.mp4"), job.outputPaths)
+            val args = h.engine.ffmpegCalls.single()
+            assertEquals("out/part-%02d.mp4", args.last())
+            assertTrue(args.containsAll(listOf("-f", "segment", "-segment_time", "30", "-reset_timestamps", "1")))
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun splitRangesRunOneCommandPerRange() {
+        val h = readyHarness()
+        try {
+            h.controller.updateSplit {
+                it.copy(
+                    input = "in.mp4",
+                    outputName = "cut",
+                    container = "mp4",
+                    mode = SplitMode.RANGES,
+                    ranges = "00:00-00:30\n00:30-end",
+                )
+            }
+            h.controller.startSplit()
+            val done = runBlocking {
+                withTimeout(4000) {
+                    h.controller.state.first { s -> s.jobs.isNotEmpty() && s.jobs.first().status == JobStatus.SUCCEEDED }
+                }
+            }
+            val job = done.jobs.first()
+            assertEquals("Split in.mp4 into 2 parts", job.title)
+            assertEquals(listOf("out/cut-01.mp4", "out/cut-02.mp4"), job.outputPaths)
+            val calls = h.engine.ffmpegCalls.toList()
+            assertEquals(2, calls.size)
+            assertEquals("out/cut-01.mp4", calls[0].last())
+            assertTrue(calls[0].containsAll(listOf("-ss", "0", "-t", "30")))
+            assertEquals("out/cut-02.mp4", calls[1].last())
+            assertTrue(calls[1].containsAll(listOf("-ss", "30")))
+            assertFalse(calls[1].contains("-t"))
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun splitValidationRejectsBadRangesAndSegmentLengths() {
+        val h = readyHarness()
+        try {
+            h.controller.updateSplit { it.copy(input = "in.mp4", mode = SplitMode.SEGMENTS, segmentSeconds = "0") }
+            h.controller.startSplit()
+            assertTrue(h.controller.state.value.jobs.isEmpty())
+            h.controller.updateSplit { it.copy(mode = SplitMode.RANGES, ranges = "00:30-00:10") }
+            h.controller.startSplit()
+            assertTrue(h.controller.state.value.jobs.isEmpty())
+            assertTrue(h.engine.ffmpegCalls.isEmpty())
         } finally {
             h.close()
         }
@@ -353,8 +389,10 @@ class AppControllerTest {
             h.controller.setOutputDirectory(OutputTarget("D:/Exports", "D:/Exports"))
             h.controller.setInputPath("in.mov")
             h.controller.updateFfmpeg { it.copy(outputName = "saved-name", quality = 20, startTime = "00:02") }
-            h.controller.updateYtSpec { it.copy(audioFormat = "flac", outputTemplate = "%(id)s.%(ext)s") }
-            assertEquals("D:/Exports", h.controller.state.value.ytSpec.outputDir)
+            h.controller.updateCombine { it.copy(outputName = "movie", container = "mkv") }
+            h.controller.updateSplit { it.copy(segmentSeconds = "45", reencode = true) }
+            assertEquals("D:/Exports", h.controller.state.value.combineSpec.outputDir)
+            assertEquals("D:/Exports", h.controller.state.value.splitSpec.outputDir)
 
             val second = AppController(FakeEngine(), h.store, CoroutineScope(SupervisorJob() + Dispatchers.Default))
             val state = second.state.value
@@ -365,8 +403,10 @@ class AppControllerTest {
             assertEquals("saved-name", state.ffmpegSpec.outputName)
             assertEquals(20, state.ffmpegSpec.quality)
             assertEquals("00:02", state.ffmpegSpec.startTime)
-            assertEquals("flac", state.ytSpec.audioFormat)
-            assertEquals("%(id)s.%(ext)s", state.ytSpec.outputTemplate)
+            assertEquals("movie", state.combineSpec.outputName)
+            assertEquals("mkv", state.combineSpec.container)
+            assertEquals("45", state.splitSpec.segmentSeconds)
+            assertTrue(state.splitSpec.reencode)
         } finally {
             h.close()
         }

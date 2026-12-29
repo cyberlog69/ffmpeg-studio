@@ -160,8 +160,8 @@ private fun OutputCard(
         OutputFolderRow(controller, state, actions, onNotice = onNotice)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SectionHint(
-            if (actions.supportsDirectoryPicker) "Conversions and downloads both save here. The folder must already exist or be creatable by your user account."
-            else "Conversions and downloads save to app storage. To put a finished file in Downloads, Photos or another app, open Jobs and use Export a copy.",
+            if (actions.supportsDirectoryPicker) "Conversions, combines and splits all save here by default. The folder must already exist or be creatable by your user account."
+            else "Conversions, combines and splits save to app storage. To put a finished file in Downloads, Photos or another app, open Jobs and use Export a copy.",
         )
     }
 }
@@ -170,15 +170,15 @@ private fun OutputCard(
 private fun ToolsCard(controller: AppController, state: StudioState) {
     val colors = MaterialTheme.colorScheme
     val tools = state.tools
-    val initialLoad = tools.loading && tools.ffmpeg == null && tools.ytDlp == null && !state.toolBusy
+    val initialLoad = tools.loading && tools.ffmpeg == null && !state.toolBusy
     StudioCard(Modifier.fillMaxWidth()) {
         CardTitle(Icons.Rounded.Build, "Tools")
         if (initialLoad) {
-            LoadingRow("Checking FFmpeg and yt-dlp...")
+            LoadingRow("Checking FFmpeg...")
         } else {
             ToolRow(
                 name = "FFmpeg",
-                role = "Converts, filters and muxes media.",
+                role = "Converts, combines, splits, filters and muxes media.",
                 info = tools.ffmpeg,
                 missingText = if (tools.bundled) "Could not start from the bundled libraries. Reinstall the app." else "Not found. Install tools or add ffmpeg to PATH.",
             )
@@ -187,12 +187,6 @@ private fun ToolsCard(controller: AppController, state: StudioState) {
                 role = "Reads media duration so progress and trim hints are exact.",
                 info = tools.ffprobe,
                 missingText = if (tools.bundled) "Not present in this build. Duration hints stay hidden." else "Not found. Duration hints stay hidden until it is installed.",
-            )
-            ToolRow(
-                name = "yt-dlp",
-                role = "Lists formats and downloads media.",
-                info = tools.ytDlp,
-                missingText = if (tools.bundled) "Could not start from the bundled copy. Reinstall the app." else "Not found. Install tools to download media.",
             )
             if (state.toolBusy) {
                 LoadingRow(state.toolMessage ?: "Working...")
@@ -205,22 +199,16 @@ private fun ToolsCard(controller: AppController, state: StudioState) {
             BannerSurface(text = error, tone = BannerTone.ERROR, modifier = Modifier.fillMaxWidth())
         }
         if (tools.canInstall) {
-            val missingTools = !tools.ffmpegReady || !tools.ytDlpReady
+            val missingTools = !tools.ffmpegReady
             ChoiceChipGroup(selectableGroup = false) {
                 if (missingTools) {
                     SecondaryButton(
-                        text = if (tools.ffmpeg == null && tools.ytDlp == null) "Install FFmpeg and yt-dlp" else "Repair tools",
+                        text = if (tools.ffmpeg == null) "Install FFmpeg" else "Repair tools",
                         onClick = { controller.installTools() },
                         enabled = !state.toolBusy && !tools.loading,
                         icon = Icons.Rounded.CloudDownload,
                     )
                 }
-                QuietButton(
-                    text = "Update yt-dlp",
-                    onClick = { controller.updateYtDlp() },
-                    enabled = !state.toolBusy && !tools.loading,
-                    icon = Icons.Rounded.Refresh,
-                )
                 QuietButton(
                     text = "Check again",
                     onClick = { controller.refreshTools() },
@@ -228,13 +216,13 @@ private fun ToolsCard(controller: AppController, state: StudioState) {
                     icon = Icons.Rounded.Refresh,
                 )
             }
-            SectionHint("Install downloads the latest FFmpeg essentials build and yt-dlp from their official GitHub releases into your local FFmpegStudio tools folder. Update yt-dlp replaces only yt-dlp. Both need an internet connection.")
+            SectionHint("Install downloads the latest FFmpeg essentials build from its official GitHub release into your local FFmpegStudio tools folder. It needs an internet connection.")
         } else if (tools.bundled) {
-            SectionHint("FFmpeg and yt-dlp are bundled inside this app, so there is nothing to install. They update when you install a new app version.")
+            SectionHint("FFmpeg is bundled inside this app, so there is nothing to install. It updates when you install a new app version.")
         }
-        if (tools.bundled && (tools.ffmpegReady || tools.ytDlpReady)) {
+        if (tools.bundled && tools.ffmpegReady) {
             HorizontalDivider(color = colors.outlineVariant)
-            SectionHint("Bundled libraries are unpacked on first launch. The first conversion can take a few seconds longer while that finishes.")
+            SectionHint("Bundled libraries are unpacked on first launch. The first job can take a few seconds longer while that finishes.")
         }
     }
 }
@@ -277,7 +265,7 @@ private fun ToolRow(name: String, role: String, info: ToolInfo?, missingText: St
             Text(role, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             if (info != null) {
                 Text(info.version, style = MaterialTheme.typography.bodySmall, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (info.path.isNotBlank() && info.path != "Bundled yt-dlp") {
+                if (info.path.isNotBlank()) {
                     Text(
                         text = info.path,
                         style = StudioMono.copy(color = colors.onSurfaceVariant, fontSize = 11.5.sp, lineHeight = 16.sp),
@@ -303,10 +291,6 @@ private fun DeviceCard(controller: AppController) {
             value = if (engine.supportsDynamicColor) "Available on Android 12 and later" else "Not available on this platform",
         )
         InfoRow(
-            label = "Browser cookies",
-            value = if (engine.supportsBrowserCookies) "Read from Chrome, Edge, Firefox or Brave" else "Not available. Use a cookies.txt file instead",
-        )
-        InfoRow(
             label = "Output files",
             value = if (engine.supportsDirectoryPicker) "Any folder you choose on this PC" else "App storage, with Export a copy to shared storage",
         )
@@ -315,6 +299,6 @@ private fun DeviceCard(controller: AppController) {
             value = if (engine.supportsToolInstall) "Installed in the app from official GitHub releases" else "Bundled with app updates",
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        SectionHint("Every conversion and download runs on this device. Nothing is uploaded to a server.")
+        SectionHint("Every conversion, combine and split runs on this device. Nothing is uploaded to a server.")
     }
 }

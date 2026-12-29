@@ -12,21 +12,37 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum AppTab { Convert, Download, Jobs, Settings }
+pub enum AppTab { Convert, Download, Combine, Split, Jobs, Settings }
 
 impl AppTab {
-    pub const ALL: [AppTab; 4] = [AppTab::Convert, AppTab::Download, AppTab::Jobs, AppTab::Settings];
+    pub const ALL: [AppTab; 6] = [AppTab::Convert, AppTab::Download, AppTab::Combine, AppTab::Split, AppTab::Jobs, AppTab::Settings];
     pub fn label(self) -> &'static str {
-        match self { AppTab::Convert => "Convert", AppTab::Download => "Download", AppTab::Jobs => "Jobs", AppTab::Settings => "Settings" }
+        match self {
+            AppTab::Convert => "Convert",
+            AppTab::Download => "Download",
+            AppTab::Combine => "Combine",
+            AppTab::Split => "Split",
+            AppTab::Jobs => "Jobs",
+            AppTab::Settings => "Settings",
+        }
     }
     pub fn title(self) -> &'static str {
-        match self { AppTab::Convert => "Convert files", AppTab::Download => "Download media", AppTab::Jobs => "Job history", AppTab::Settings => "Settings" }
+        match self {
+            AppTab::Convert => "Convert files",
+            AppTab::Download => "Download media",
+            AppTab::Combine => "Combine files",
+            AppTab::Split => "Split a file",
+            AppTab::Jobs => "Job history",
+            AppTab::Settings => "Settings",
+        }
     }
     pub fn subtitle(self) -> &'static str {
         match self {
             AppTab::Convert => "Trim, convert and re-encode with FFmpeg.",
             AppTab::Download => "Fetch formats and save media with yt-dlp.",
-            AppTab::Jobs => "Every conversion and download from this session.",
+            AppTab::Combine => "Join several files into one, end to end.",
+            AppTab::Split => "Cut one file into segments or custom ranges.",
+            AppTab::Jobs => "Every conversion, combine, split and download from this session.",
             AppTab::Settings => "Tools, appearance and where finished files land.",
         }
     }
@@ -34,6 +50,8 @@ impl AppTab {
         match self {
             AppTab::Convert => crate::theme::ICON_MOVIE,
             AppTab::Download => crate::theme::ICON_DOWNLOAD,
+            AppTab::Combine => crate::theme::ICON_CALL_MERGE,
+            AppTab::Split => crate::theme::ICON_CALL_SPLIT,
             AppTab::Jobs => crate::theme::ICON_HISTORY,
             AppTab::Settings => crate::theme::ICON_SETTINGS,
         }
@@ -41,11 +59,16 @@ impl AppTab {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum JobKind { Ffmpeg, YtDlp }
+pub enum JobKind { Ffmpeg, YtDlp, Combine, Split }
 
 impl JobKind {
     pub fn label(self) -> &'static str {
-        match self { JobKind::Ffmpeg => "Convert", JobKind::YtDlp => "Download" }
+        match self {
+            JobKind::Ffmpeg => "Convert",
+            JobKind::YtDlp => "Download",
+            JobKind::Combine => "Combine",
+            JobKind::Split => "Split",
+        }
     }
 }
 
@@ -96,6 +119,8 @@ pub struct Sections {
     pub d_playlist: bool,
     pub d_network: bool,
     pub d_advanced: bool,
+    pub c_combine: bool,
+    pub c_split: bool,
 }
 
 pub enum Event {
@@ -105,15 +130,19 @@ pub enum Event {
     InfoReady(u64, String, VideoInfo),
     InfoError(u64, String, String),
     ProbeDone(String, Option<f64>),
+    SplitProbeDone(String, Option<f64>),
     ToolsFinished(Result<ToolStatus, String>),
     ToolLine(String),
 }
 
 #[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
 struct SavedSettings {
     theme: ThemeMode,
     ffmpeg: FfmpegSpec,
     ytdlp: YtDlpSpec,
+    combine: CombineSpec,
+    split: SplitSpec,
     output_dir: String,
 }
 
@@ -122,12 +151,16 @@ pub struct Studio {
     pub theme: ThemeMode,
     pub ff: FfmpegSpec,
     pub yt: YtDlpSpec,
+    pub combine: CombineSpec,
+    pub split: SplitSpec,
     pub tools: ToolStatus,
     pub tool_busy: bool,
     pub tool_message: Option<String>,
     pub tool_error: Option<String>,
     pub input_duration: Option<f64>,
     pub input_probing: bool,
+    pub split_duration: Option<f64>,
+    pub split_probing: bool,
     pub output_dir: String,
     pub info: InfoState,
     pub jobs: Vec<Job>,
@@ -170,8 +203,12 @@ impl Studio {
         if saved.output_dir.trim().is_empty() { saved.output_dir = default_dir; }
         saved.ffmpeg.output_dir = saved.output_dir.clone();
         saved.ytdlp.output_dir = saved.output_dir.clone();
+        saved.combine.output_dir = saved.output_dir.clone();
+        saved.split.output_dir = saved.output_dir.clone();
         let start_tab = match std::env::var("FFMPEG_STUDIO_START_TAB").unwrap_or_default().to_ascii_lowercase().as_str() {
             "download" => AppTab::Download,
+            "combine" => AppTab::Combine,
+            "split" => AppTab::Split,
             "jobs" => AppTab::Jobs,
             "settings" => AppTab::Settings,
             _ => AppTab::Convert,
@@ -187,12 +224,16 @@ impl Studio {
             theme: start_theme,
             ff: saved.ffmpeg,
             yt: saved.ytdlp,
+            combine: saved.combine,
+            split: saved.split,
             tools: ToolStatus { loading: true, can_install: true, ..ToolStatus::default() },
             tool_busy: false,
             tool_message: None,
             tool_error: None,
             input_duration: None,
             input_probing: false,
+            split_duration: None,
+            split_probing: false,
             output_dir: saved.output_dir,
             info: InfoState::Idle,
             jobs: Vec::new(),
@@ -219,6 +260,8 @@ impl Studio {
             theme: self.theme,
             ffmpeg: self.ff.clone(),
             ytdlp: self.yt.clone(),
+            combine: self.combine.clone(),
+            split: self.split.clone(),
             output_dir: self.output_dir.clone(),
         };
         if let Ok(text) = serde_json::to_string_pretty(&settings) {
@@ -411,8 +454,116 @@ impl Studio {
         if resolved.trim().is_empty() { return; }
         self.output_dir = resolved.clone();
         self.ff.output_dir = resolved.clone();
-        self.yt.output_dir = resolved;
+        self.yt.output_dir = resolved.clone();
+        self.combine.output_dir = resolved.clone();
+        self.split.output_dir = resolved;
         self.dirty = true;
+    }
+
+    pub fn update_combine(&mut self, f: impl FnOnce(&mut CombineSpec)) {
+        let mut next = self.combine.clone();
+        f(&mut next);
+        self.combine = next;
+        self.dirty = true;
+    }
+
+    pub fn update_split(&mut self, f: impl FnOnce(&mut SplitSpec)) {
+        let mut next = self.split.clone();
+        f(&mut next);
+        self.split = next;
+        self.dirty = true;
+    }
+
+    pub fn pick_combine_files(&mut self) {
+        let picked = rfd::FileDialog::new()
+            .set_title("Choose files to combine, in order")
+            .add_filter("Media files", &["mp4", "mkv", "mov", "webm", "avi", "m4v", "mp3", "m4a", "flac", "wav", "ogg", "opus", "aac", "ts", "mts"])
+            .add_filter("All files", &["*"])
+            .pick_files();
+        if let Some(paths) = picked {
+            let texts: Vec<String> = paths.into_iter().map(|p| p.to_string_lossy().to_string()).collect();
+            self.add_combine_inputs(&texts);
+        }
+    }
+
+    pub fn add_combine_inputs(&mut self, paths: &[String]) {
+        let mut added = 0;
+        for path in paths {
+            let trimmed = path.trim();
+            if trimmed.is_empty() { continue; }
+            if self.combine.inputs.len() >= 50 { break; }
+            if self.combine.inputs.iter().any(|p| p.trim() == trimmed) { continue; }
+            self.combine.inputs.push(trimmed.to_string());
+            added += 1;
+        }
+        if added > 0 {
+            self.dirty = true;
+            self.sections.c_combine = true;
+        }
+    }
+
+    pub fn remove_combine_input(&mut self, index: usize) {
+        if index < self.combine.inputs.len() {
+            self.combine.inputs.remove(index);
+            self.dirty = true;
+        }
+    }
+
+    pub fn move_combine_input(&mut self, index: usize, delta: isize) {
+        let len = self.combine.inputs.len();
+        let target = index as isize + delta;
+        if index < len && target >= 0 && (target as usize) < len {
+            self.combine.inputs.swap(index, target as usize);
+            self.dirty = true;
+        }
+    }
+
+    pub fn clear_combine_inputs(&mut self) {
+        if !self.combine.inputs.is_empty() {
+            self.combine.inputs.clear();
+            self.dirty = true;
+        }
+    }
+
+    pub fn set_split_input(&mut self, path: &str) {
+        let changed = path.trim() != self.split.input.trim();
+        self.split.input = path.to_string();
+        if changed {
+            self.split_duration = None;
+            self.split_probing = false;
+        }
+        self.dirty = true;
+    }
+
+    pub fn pick_split_input(&mut self) {
+        let picked = rfd::FileDialog::new()
+            .set_title("Choose a file to split")
+            .add_filter("Media files", &["mp4", "mkv", "mov", "webm", "avi", "m4v", "mp3", "m4a", "flac", "wav", "ogg", "opus", "aac", "ts", "mts"])
+            .add_filter("All files", &["*"])
+            .pick_file();
+        if let Some(path) = picked {
+            let text = path.to_string_lossy().to_string();
+            self.set_split_input(&text);
+            self.probe_split_input(&text);
+        }
+    }
+
+    pub fn probe_split_input(&mut self, path: &str) {
+        let trimmed = path.trim().to_string();
+        if trimmed.is_empty() || self.split_probing { return; }
+        self.split_probing = true;
+        let tx = self.tx.clone();
+        let ctx = self.egui_ctx.clone();
+        thread::spawn(move || {
+            let duration = engine::probe_duration(&trimmed);
+            let _ = tx.send(Event::SplitProbeDone(trimmed, duration));
+            ctx.request_repaint();
+        });
+    }
+
+    pub fn probe_current_split_input(&mut self) {
+        let path = self.split.input.trim().to_string();
+        self.probe_split_input(&path);
     }
 
     pub fn reset_output_folder(&mut self) {
@@ -477,6 +628,65 @@ impl Studio {
         (ytdlp_preview(&build_ytdlp_args(&preview)), display)
     }
 
+    fn resolved_dir(output_dir: &str) -> String {
+        let dir = engine::resolve_path(output_dir);
+        if dir.trim().is_empty() { engine::default_output_dir() } else { dir }
+    }
+
+    fn combine_file_name(&self) -> (String, String) {
+        let safe = sanitize_file_name(if self.combine.output_name.trim().is_empty() { "combined" } else { &self.combine.output_name });
+        let ext = container_by_id(&self.combine.container).extension;
+        (safe, ext.to_string())
+    }
+
+    fn split_prefix(&self) -> String {
+        sanitize_file_name(if self.split.output_name.trim().is_empty() { "part" } else { &self.split.output_name })
+    }
+
+    pub fn combine_preview(&self) -> (String, String) {
+        let dir = Self::resolved_dir(&self.combine.output_dir);
+        let (safe, ext) = self.combine_file_name();
+        let list_path = join_path(&dir, &format!("{safe}.concat.txt"));
+        let output = join_path(&dir, &format!("{safe}.{ext}"));
+        let args = build_combine_args(&self.combine, &list_path, &output);
+        (ffmpeg_preview(&args), output)
+    }
+
+    pub fn split_preview(&self) -> (String, String) {
+        let dir = Self::resolved_dir(&self.split.output_dir);
+        let input = engine::resolve_path(&self.split.input);
+        let input = if input.trim().is_empty() { "input".to_string() } else { input };
+        let prefix = self.split_prefix();
+        let ext = container_by_id(&self.split.container).extension;
+        match self.split.mode {
+            SplitMode::Segments => {
+                let pattern = join_path(&dir, &format!("{prefix}-%02d.{ext}"));
+                let text = if self.split.segment_seconds.trim().is_empty() { "60" } else { self.split.segment_seconds.trim() };
+                let seconds = parse_time_to_seconds(text).unwrap_or(60.0);
+                let args = build_split_segment_args(&self.split, &input, &pattern, text, seconds);
+                (ffmpeg_preview(&args), format!("{dir} ({prefix}-01.{ext}, {prefix}-02.{ext}, ...)"))
+            }
+            SplitMode::Ranges => match parse_split_ranges(&self.split.ranges) {
+                Ok(ranges) => {
+                    let commands: Vec<String> = ranges
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, range)| {
+                            let output = join_path(&dir, &format!("{prefix}-{:02}.{ext}", idx + 1));
+                            ffmpeg_preview(&build_split_range_args(&self.split, &input, range.start, range.end, &output))
+                        })
+                        .collect();
+                    (commands.join("\n"), format!("{dir} ({} files: {prefix}-01.{ext} ...)", ranges.len()))
+                }
+                Err(_) => {
+                    let output = join_path(&dir, &format!("{prefix}-01.{ext}"));
+                    let args = build_split_range_args(&self.split, &input, 0.0, Some(30.0), &output);
+                    (ffmpeg_preview(&args), dir)
+                }
+            },
+        }
+    }
+
     pub fn start_ffmpeg(&mut self) {
         if !self.tools.ffmpeg_ready() { return; }
         if !validate_ffmpeg(&self.ff, "Windows").ok() { return; }
@@ -522,6 +732,190 @@ impl Studio {
             let _ = tx.send(Event::JobDone(job_id, result));
             ui_ctx.request_repaint();
         });
+    }
+
+    pub fn start_combine(&mut self) {
+        if !self.tools.ffmpeg_ready() { return; }
+        if !validate_combine(&self.combine).ok() { return; }
+        let (safe, ext) = self.combine_file_name();
+        let file_name = format!("{safe}.{ext}");
+        let output = match engine::create_output_target("ffmpeg", &self.combine.output_dir, &file_name) {
+            Ok(p) => p,
+            Err(e) => { self.notice(e); return; }
+        };
+        let dir = Self::resolved_dir(&self.combine.output_dir);
+        let list_path = join_path(&dir, &format!("{safe}.concat.txt"));
+        let mut content = String::new();
+        for path in &self.combine.inputs {
+            let resolved = engine::resolve_path(path);
+            if resolved.trim().is_empty() { continue; }
+            content.push_str(&format!("file '{}'\n", resolved.replace('\'', "'\\''")));
+        }
+        if let Err(e) = fs::write(&list_path, content) {
+            self.notice(format!("Could not write the file list at {list_path}: {e}"));
+            return;
+        }
+        let args = build_combine_args(&self.combine, &list_path, &output);
+        let command = ffmpeg_preview(&args);
+        let count = self.combine.inputs.iter().filter(|p| !p.trim().is_empty()).count();
+        self.job_counter += 1;
+        let job_id = format!("job-{}", self.job_counter);
+        let title = format!("{file_name} from {count} files");
+        let job = Job {
+            id: job_id.clone(), kind: JobKind::Combine, title, command: command.clone(), status: JobStatus::Running,
+            progress: None, progress_text: "Starting...".into(), log: vec![format!("$ {command}")],
+            output_paths: vec![], error: None, started_label: engine::clock_label(), finished_label: None, cancel_requested: false,
+        };
+        self.jobs.insert(0, job);
+        self.expanded_job = Some(job_id.clone());
+        self.tab = AppTab::Jobs;
+        let tx = self.tx.clone();
+        let ui_ctx = self.egui_ctx.clone();
+        let exec = self.ctx.clone();
+        let inputs: Vec<String> = self.combine.inputs.iter().map(|p| engine::resolve_path(p)).filter(|p| !p.trim().is_empty()).collect();
+        thread::spawn(move || {
+            let total: f64 = inputs.iter().filter_map(|p| engine::probe_duration(p)).sum();
+            let duration = if total > 0.05 { Some(total) } else { None };
+            let job_id_ev = job_id.clone();
+            let tx_ev = tx.clone();
+            let ui_ev = ui_ctx.clone();
+            let on_event = Arc::new(move |ev: EngineEvent| {
+                match ev {
+                    EngineEvent::Line(line) => { let _ = tx_ev.send(Event::Log(job_id_ev.clone(), line)); }
+                    EngineEvent::Progress(p, t) => { let _ = tx_ev.send(Event::Progress(job_id_ev.clone(), p, t)); }
+                }
+                ui_ev.request_repaint();
+            });
+            let result = engine::execute_ffmpeg(&job_id, &args, duration, on_event, &exec);
+            let _ = fs::remove_file(&list_path);
+            let _ = tx.send(Event::JobDone(job_id, result));
+            ui_ctx.request_repaint();
+        });
+    }
+
+    pub fn start_split(&mut self) {
+        if !self.tools.ffmpeg_ready() { return; }
+        if !validate_split(&self.split).ok() { return; }
+        let dir = match engine::create_output_target("split", &self.split.output_dir, "") {
+            Ok(p) => p,
+            Err(e) => { self.notice(e); return; }
+        };
+        let input = engine::resolve_path(&self.split.input);
+        let prefix = self.split_prefix();
+        let ext = container_by_id(&self.split.container).extension.to_string();
+        let source_name = file_name(&input);
+        let source_name = if source_name.is_empty() { "input".to_string() } else { source_name };
+        self.job_counter += 1;
+        let job_id = format!("job-{}", self.job_counter);
+        let tx = self.tx.clone();
+        let ui_ctx = self.egui_ctx.clone();
+        let exec = self.ctx.clone();
+
+        let job_id_main = job_id.clone();
+        let (title, command, spawn): (String, String, Box<dyn FnOnce() + Send>) = match self.split.mode {
+            SplitMode::Segments => {
+                let pattern = join_path(&dir, &format!("{prefix}-%02d.{ext}"));
+                let text = if self.split.segment_seconds.trim().is_empty() { "60" } else { self.split.segment_seconds.trim() };
+                let seconds = parse_time_to_seconds(text).unwrap_or(60.0);
+                let args = build_split_segment_args(&self.split, &input, &pattern, text, seconds);
+                let command = ffmpeg_preview(&args);
+                let title = format!("Split {source_name} into {text}s segments");
+                let dir_scan = dir.clone();
+                let prefix_scan = prefix.clone();
+                let ext_scan = ext.clone();
+                let job_id_ev = job_id.clone();
+                let tx_ev = tx.clone();
+                let ui_ev = ui_ctx.clone();
+                let boxed: Box<dyn FnOnce() + Send> = Box::new(move || {
+                    let split_total = engine::probe_duration(&input);
+                    let on_event = Arc::new(move |ev: EngineEvent| {
+                        match ev {
+                            EngineEvent::Line(line) => { let _ = tx_ev.send(Event::Log(job_id_ev.clone(), line)); }
+                            EngineEvent::Progress(p, t) => { let _ = tx_ev.send(Event::Progress(job_id_ev.clone(), p, t)); }
+                        }
+                        ui_ev.request_repaint();
+                    });
+                    let mut result = engine::execute_ffmpeg(&job_id, &args, split_total, on_event, &exec);
+                    if result.exit_code == 0 && result.error.is_none() {
+                        result.saved_paths = scan_split_outputs(&dir_scan, &prefix_scan, &ext_scan);
+                    }
+                    let _ = tx.send(Event::JobDone(job_id, result));
+                    ui_ctx.request_repaint();
+                });
+                (title, command, boxed)
+            }
+            SplitMode::Ranges => {
+                let ranges = parse_split_ranges(&self.split.ranges).unwrap_or_default();
+                let mut commands: Vec<Vec<String>> = Vec::new();
+                let mut previews: Vec<String> = Vec::new();
+                for (idx, range) in ranges.iter().enumerate() {
+                    let output = join_path(&dir, &format!("{prefix}-{:02}.{ext}", idx + 1));
+                    let args = build_split_range_args(&self.split, &input, range.start, range.end, &output);
+                    previews.push(ffmpeg_preview(&args));
+                    commands.push(args);
+                }
+                let command = previews.join("\n");
+                let title = format!("Split {source_name} into {} parts", ranges.len());
+                let job_id_ev = job_id.clone();
+                let tx_ev = tx.clone();
+                let ui_ev = ui_ctx.clone();
+                let boxed: Box<dyn FnOnce() + Send> = Box::new(move || {
+                    let total_source = engine::probe_duration(&input);
+                    let part_count = commands.len();
+                    let mut combined = EngineResult { exit_code: 0, saved_paths: vec![], error: None };
+                    for (idx, args) in commands.iter().enumerate() {
+                        let part_duration = match ranges.get(idx) {
+                            Some(range) => match (range.end, total_source) {
+                                (Some(end), _) => Some((end - range.start).max(0.0)),
+                                (None, Some(total)) => Some((total - range.start).max(0.0)),
+                                (None, None) => None,
+                            },
+                            None => None,
+                        };
+                        let job_id_ev = job_id_ev.clone();
+                        let tx_ev = tx_ev.clone();
+                        let ui_ev = ui_ev.clone();
+                        let total_parts = part_count as f32;
+                        let index_f = idx as f32;
+                        let on_event = Arc::new(move |ev: EngineEvent| {
+                            match ev {
+                                EngineEvent::Line(line) => { let _ = tx_ev.send(Event::Log(job_id_ev.clone(), line)); }
+                                EngineEvent::Progress(p, t) => {
+                                    let mapped = p.map(|v| ((index_f + v) / total_parts).clamp(0.0, 1.0));
+                                    let text = if part_count > 1 { format!("Part {}/{} · {}", idx + 1, part_count, t) } else { t };
+                                    let _ = tx_ev.send(Event::Progress(job_id_ev.clone(), mapped, text));
+                                }
+                            }
+                            ui_ev.request_repaint();
+                        });
+                        let result = engine::execute_ffmpeg(&job_id, args, part_duration, on_event, &exec);
+                        combined.saved_paths.extend(result.saved_paths.iter().cloned());
+                        if result.exit_code != 0 || result.error.is_some() {
+                            combined.exit_code = result.exit_code;
+                            combined.error = result.error;
+                            break;
+                        }
+                    }
+                    let _ = tx.send(Event::JobDone(job_id, combined));
+                    ui_ctx.request_repaint();
+                });
+                (title, command, boxed)
+            }
+        };
+
+        if command.trim().is_empty() {
+            self.job_counter -= 1;
+            return;
+        }
+        let job = Job {
+            id: job_id_main.clone(), kind: JobKind::Split, title, command: command.clone(), status: JobStatus::Running,
+            progress: None, progress_text: "Starting...".into(), log: vec![format!("$ {command}")],
+            output_paths: vec![], error: None, started_label: engine::clock_label(), finished_label: None, cancel_requested: false,
+        };
+        self.jobs.insert(0, job);
+        self.expanded_job = Some(job_id_main);
+        self.tab = AppTab::Jobs;
+        spawn();
     }
 
     fn progress_total_seconds(&self) -> Option<f64> {
@@ -793,6 +1187,12 @@ impl Studio {
                         self.input_probing = false;
                     }
                 }
+                Event::SplitProbeDone(path, duration) => {
+                    if self.split.input.trim() == path.trim() {
+                        self.split_duration = duration.filter(|d| *d > 0.0);
+                        self.split_probing = false;
+                    }
+                }
                 Event::ToolLine(line) => {
                     self.tool_message = Some(line.chars().rev().take(180).collect::<Vec<_>>().into_iter().rev().collect());
                 }
@@ -814,7 +1214,7 @@ impl Studio {
                 }
             }
         }
-        if self.running_jobs() > 0 || self.input_probing || self.tools.loading || self.info_is_loading() {
+        if self.running_jobs() > 0 || self.input_probing || self.split_probing || self.tools.loading || self.info_is_loading() {
             ctx.request_repaint_after(Duration::from_millis(120));
         }
         if self.notice.is_some() { ctx.request_repaint_after(Duration::from_millis(250)); }
@@ -854,4 +1254,24 @@ impl Studio {
 
 fn file_name_name(path: &str) -> String {
     file_name(path)
+}
+
+fn scan_split_outputs(dir: &str, prefix: &str, ext: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let leading = format!("{prefix}-");
+    let trailing = format!(".{ext}");
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() { continue; }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue; };
+            if !name.starts_with(&leading) || !name.ends_with(&trailing) { continue; }
+            let middle = &name[leading.len()..name.len() - trailing.len()];
+            if !middle.is_empty() && middle.chars().all(|c| c.is_ascii_digit()) {
+                found.push(path.to_string_lossy().to_string());
+            }
+        }
+    }
+    found.sort();
+    found
 }

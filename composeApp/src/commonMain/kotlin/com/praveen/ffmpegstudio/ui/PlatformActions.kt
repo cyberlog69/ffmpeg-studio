@@ -18,11 +18,6 @@ enum class PickedFileKind(val label: String, val extensions: List<String>, val m
         extensions = listOf("png", "jpg", "jpeg", "webp", "bmp", "gif"),
         mimeTypes = listOf("image/*", "application/octet-stream"),
     ),
-    COOKIES(
-        label = "Cookies file",
-        extensions = listOf("txt"),
-        mimeTypes = listOf("text/*", "application/json", "application/octet-stream"),
-    ),
 }
 
 /**

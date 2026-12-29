@@ -24,9 +24,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.CallMerge
+import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Movie
@@ -100,15 +101,17 @@ fun App(controller: AppController, actions: PlatformActions) {
 
 private fun tabIcon(tab: AppTab): ImageVector = when (tab) {
     AppTab.CONVERT -> Icons.Rounded.Movie
-    AppTab.DOWNLOAD -> Icons.Rounded.Download
+    AppTab.COMBINE -> Icons.Rounded.CallMerge
+    AppTab.SPLIT -> Icons.Rounded.CallSplit
     AppTab.ACTIVITY -> Icons.Rounded.History
     AppTab.SETTINGS -> Icons.Rounded.Settings
 }
 
 private fun tabSubtitle(tab: AppTab): String = when (tab) {
     AppTab.CONVERT -> "Trim, convert and re-encode with FFmpeg."
-    AppTab.DOWNLOAD -> "Fetch formats and save media with yt-dlp."
-    AppTab.ACTIVITY -> "Every conversion and download from this session."
+    AppTab.COMBINE -> "Join several files into one, end to end."
+    AppTab.SPLIT -> "Cut one file into segments or custom ranges."
+    AppTab.ACTIVITY -> "Every conversion, combine, split from this session."
     AppTab.SETTINGS -> "Tools, appearance and where finished files land."
 }
 
@@ -173,7 +176,15 @@ private fun Shell(controller: AppController, state: StudioState, actions: Platfo
                     compact = compact,
                     onNotice = { notice = it },
                 )
-                AppTab.DOWNLOAD -> DownloadScreen(
+                AppTab.COMBINE -> CombineScreen(
+                    controller = controller,
+                    state = state,
+                    actions = actions,
+                    workbench = contentWidth >= 1000.dp,
+                    compact = compact,
+                    onNotice = { notice = it },
+                )
+                AppTab.SPLIT -> SplitScreen(
                     controller = controller,
                     state = state,
                     actions = actions,
@@ -282,14 +293,11 @@ private fun TopHeader(state: StudioState, controller: AppController, compact: Bo
 @Composable
 private fun MissingToolsBanner(state: StudioState, controller: AppController) {
     val tools = state.tools
-    val message = when {
-        tools.ffmpegReady && tools.ytDlpReady -> return
-        tools.bundled && !tools.ffmpegReady && !tools.ytDlpReady -> "The bundled tools did not start. Open Settings to see what is missing."
-        tools.bundled && !tools.ffmpegReady -> "FFmpeg did not start from the bundled libraries. Open Settings to see what is missing."
-        tools.bundled -> "yt-dlp did not start. Open Settings to see what is missing."
-        !tools.ffmpegReady && !tools.ytDlpReady -> "FFmpeg and yt-dlp were not found. Install them in Settings to convert and download."
-        !tools.ffmpegReady -> "FFmpeg was not found. Install it in Settings to convert files."
-        else -> "yt-dlp was not found. Install it in Settings to download media."
+    if (tools.ffmpegReady) return
+    val message = if (tools.bundled) {
+        "FFmpeg did not start from the bundled libraries. Open Settings to see what is missing."
+    } else {
+        "FFmpeg was not found. Install it in Settings to convert, combine and split files."
     }
     BannerSurface(
         text = message,

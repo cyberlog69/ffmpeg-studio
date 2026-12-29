@@ -1,6 +1,5 @@
 package com.praveen.ffmpegstudio.core
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -13,14 +12,16 @@ expect fun clockLabel(): String
 
 enum class AppTab(val label: String, val title: String) {
     CONVERT("Convert", "Convert files"),
-    DOWNLOAD("Download", "Download media"),
+    COMBINE("Combine", "Combine files"),
+    SPLIT("Split", "Split a file"),
     ACTIVITY("Jobs", "Job history"),
     SETTINGS("Settings", "Settings"),
 }
 
 enum class JobKind(val label: String) {
     FFMPEG("Convert"),
-    YTDLP("Download"),
+    COMBINE("Combine"),
+    SPLIT("Split"),
 }
 
 enum class JobStatus(val label: String) {
@@ -46,35 +47,28 @@ data class JobRecord(
     val cancelRequested: Boolean = false,
 )
 
-sealed interface InfoState {
-    data object Idle : InfoState
-    data object Loading : InfoState
-    data class Ready(val info: VideoInfo, val lookupUrl: String) : InfoState
-    data class Error(val message: String, val lookupUrl: String) : InfoState
-}
-
 data class StudioState(
     val tab: AppTab = AppTab.CONVERT,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
     val ffmpegSpec: FfmpegSpec = FfmpegSpec(),
-    val ytSpec: YtDlpSpec = YtDlpSpec(),
+    val combineSpec: CombineSpec = CombineSpec(),
+    val splitSpec: SplitSpec = SplitSpec(),
     val tools: ToolStatus = ToolStatus(loading = true),
     val inputFile: PickedFile? = null,
     val watermarkFile: PickedFile? = null,
-    val cookieFile: PickedFile? = null,
     val inputDurationSeconds: Double? = null,
     val inputProbing: Boolean = false,
+    val splitDurationSeconds: Double? = null,
+    val splitProbing: Boolean = false,
     val outputDir: String = "",
     val outputDirLabel: String = "",
-    val info: InfoState = InfoState.Idle,
     val jobs: List<JobRecord> = emptyList(),
     val expandedJobId: String? = null,
     val toolMessage: String? = null,
     val toolBusy: Boolean = false,
 ) {
     val runningJobs: Int get() = jobs.count { it.status == JobStatus.RUNNING }
-    val selectedInfo: VideoInfo? get() = (info as? InfoState.Ready)?.info
 }
 
 class AppController(
@@ -87,7 +81,6 @@ class AppController(
     val state: kotlinx.coroutines.flow.StateFlow<StudioState> = _state
 
     private var jobCounter = 0
-    private var lookupGeneration = 0
 
     init {
         val savedTheme = runCatching { ThemeMode.valueOf(store.getString(KEY_THEME, ThemeMode.SYSTEM.name)) }
@@ -96,25 +89,29 @@ class AppController(
         val savedFfmpeg = store.getString(KEY_FFMPEG).takeIf { it.isNotBlank() }
             ?.let { text -> runCatching { json.decodeFromString<FfmpegSpec>(text) }.getOrNull() }
             ?: FfmpegSpec()
-        val savedYt = store.getString(KEY_YTDLP).takeIf { it.isNotBlank() }
-            ?.let { text -> runCatching { json.decodeFromString<YtDlpSpec>(text) }.getOrNull() }
-            ?: YtDlpSpec()
+        val savedCombine = store.getString(KEY_COMBINE).takeIf { it.isNotBlank() }
+            ?.let { text -> runCatching { json.decodeFromString<CombineSpec>(text) }.getOrNull() }
+            ?: CombineSpec()
+        val savedSplit = store.getString(KEY_SPLIT).takeIf { it.isNotBlank() }
+            ?.let { text -> runCatching { json.decodeFromString<SplitSpec>(text) }.getOrNull() }
+            ?: SplitSpec()
         val defaultDir = engine.defaultOutputDir()
         val dir = store.getString(KEY_OUTPUT_DIR).ifBlank { defaultDir }
         val dirLabel = store.getString(KEY_OUTPUT_LABEL).ifBlank { engine.displayNameFor(dir) }
         val ffmpeg = savedFfmpeg.copy(outputDir = dir)
-        val yt = savedYt.copy(outputDir = dir)
+        val combine = savedCombine.copy(outputDir = dir)
+        val split = savedSplit.copy(outputDir = dir)
 
         _state.value = StudioState(
             themeMode = savedTheme,
             dynamicColor = savedDynamic,
             ffmpegSpec = ffmpeg,
-            ytSpec = yt,
+            combineSpec = combine,
+            splitSpec = split,
             outputDir = dir,
             outputDirLabel = dirLabel,
             inputFile = ffmpeg.input.takeIf { it.isNotBlank() }?.let { PickedFile(engine.displayNameFor(it), it) },
             watermarkFile = ffmpeg.watermarkPath.takeIf { it.isNotBlank() }?.let { PickedFile(engine.displayNameFor(it), it) },
-            cookieFile = yt.cookiesFile.takeIf { it.isNotBlank() }?.let { PickedFile(engine.displayNameFor(it), it) },
         )
         refreshTools()
     }
@@ -355,92 +352,60 @@ class AppController(
         return max(source - start, 0.0).takeIf { it > 0.05 }
     }
 
-    // ---------------------------------------------------------------- download options
+    // ---------------------------------------------------------------- combine options
 
-    fun updateYtSpec(transform: (YtDlpSpec) -> YtDlpSpec) {
-        val current = _state.value
-        val next = transform(current.ytSpec)
-        val urlChanged = next.url.trim() != current.ytSpec.url.trim()
-        var newState = current.copy(ytSpec = if (urlChanged) next.copy(formatId = "", formatHasVideo = false, formatNeedsAudio = false) else next)
-        if (urlChanged) {
-            lookupGeneration++
-            newState = newState.copy(info = InfoState.Idle)
-        }
-        _state.value = newState
-        store.putString(KEY_YTDLP, json.encodeToString(newState.ytSpec))
+    fun updateCombine(transform: (CombineSpec) -> CombineSpec) {
+        val updated = transform(_state.value.combineSpec)
+        _state.value = _state.value.copy(combineSpec = updated)
+        store.putString(KEY_COMBINE, json.encodeToString(updated))
     }
 
-    fun setDownloadMode(mode: DownloadMode) {
-        updateYtSpec { it.copy(mode = mode, formatId = "", formatHasVideo = false, formatNeedsAudio = false) }
-    }
-
-    fun selectFormat(format: VideoFormatInfo?) {
-        updateYtSpec {
-            it.copy(
-                formatId = format?.id.orEmpty(),
-                formatHasVideo = format?.hasVideo == true,
-                formatNeedsAudio = format?.needsAudio == true,
-            )
-        }
-    }
-
-    fun setCookieFile(file: PickedFile?) {
-        val current = _state.value
-        if (file == null) {
-            _state.value = current.copy(cookieFile = null)
-            updateYtSpec { it.copy(cookiesFile = "") }
-            return
-        }
+    fun addCombineFile(file: PickedFile) {
         val actual = engine.resolveFilePath(file.actualPath)
-        _state.value = current.copy(cookieFile = PickedFile(file.displayPath, actual))
-        updateYtSpec { it.copy(cookiesFile = actual) }
-    }
-
-    fun lookupInfo() {
-        val url = _state.value.ytSpec.url.trim()
-        if (url.isEmpty()) return
-        val gen = ++lookupGeneration
-        _state.value = _state.value.copy(info = InfoState.Loading)
-        scope.launch {
-            try {
-                val info = withContext(Dispatchers.IO) { engine.fetchInfo(url, "info-${++jobCounter}") }
-                if (gen == lookupGeneration && _state.value.ytSpec.url.trim() == url) {
-                    _state.value = _state.value.copy(
-                        info = InfoState.Ready(info, url),
-                        ytSpec = _state.value.ytSpec.copy(formatId = "", formatHasVideo = false, formatNeedsAudio = false),
-                    )
-                }
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                if (gen == lookupGeneration && _state.value.ytSpec.url.trim() == url) {
-                    _state.value = _state.value.copy(info = InfoState.Error(friendlyLookupError(t), url))
-                }
-            }
+        updateCombine { spec ->
+            if (actual.isBlank() || spec.inputs.contains(actual) || spec.inputs.size >= 50) spec
+            else spec.copy(inputs = spec.inputs + actual)
         }
     }
 
-    private fun friendlyLookupError(t: Throwable): String {
-        val lines = (t.message ?: "").lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-        val important = lines.firstOrNull { it.contains("ERROR", ignoreCase = true) } ?: lines.lastOrNull()
-        return (important ?: "yt-dlp could not read this link.").take(700)
+    fun removeCombineInput(index: Int) {
+        updateCombine { spec ->
+            if (index in spec.inputs.indices) spec.copy(inputs = spec.inputs.filterIndexed { i, _ -> i != index }) else spec
+        }
     }
 
-    fun startYtDlp() {
-        val st = _state.value
-        val spec = st.ytSpec
-        if (!st.tools.ytDlpReady || !st.tools.ffmpegReady) return
-        if (!Validation.validateYtDlp(spec).ok) return
+    fun moveCombineInput(index: Int, delta: Int) {
+        updateCombine { spec ->
+            val target = index + delta
+            if (index !in spec.inputs.indices || target !in spec.inputs.indices) spec
+            else spec.copy(inputs = spec.inputs.toMutableList().apply { set(index, set(target, get(index))) })
+        }
+    }
 
-        val target = engine.newYtDlpTarget(st.outputDir)
-        val actualSpec = spec.copy(url = spec.url.trim(), outputDir = target.actualPath)
-        val args = YtDlpCommands.buildArgs(actualSpec)
-        val command = YtDlpCommands.preview(args)
+    fun clearCombineInputs() {
+        updateCombine { it.copy(inputs = emptyList()) }
+    }
+
+    fun startCombine() {
+        val st = _state.value
+        val spec = st.combineSpec
+        if (!st.tools.ffmpegReady) return
+        if (!Validation.validateCombine(spec).ok) return
+
+        val dir = engine.resolvePath(spec.outputDir).ifBlank { engine.defaultOutputDir() }
+        val safeName = CombineCommands.outputName(spec)
+        val extension = ContainerCatalog.byId(spec.container).extension
+        val target = engine.newFfmpegTarget(dir, "$safeName.$extension")
+        val listTarget = engine.newFfmpegTarget(dir, "$safeName.concat.txt")
+        val inputs = spec.inputs.map { engine.resolvePath(it) }.filter { it.isNotBlank() }
+        val listContent = CombineCommands.concatListContent(inputs)
+        val args = CombineCommands.buildArgs(spec, listTarget.actualPath, target.actualPath)
+        val command = CombineCommands.preview(args)
         val jobId = "job-${++jobCounter}"
-        val title = (st.info as? InfoState.Ready)?.takeIf { it.lookupUrl == actualSpec.url }?.info?.title
-            ?: "Download from ${hostOf(actualSpec.url)}"
+        val title = "$safeName.$extension from ${inputs.size} files"
         val job = JobRecord(
             id = jobId,
-            kind = JobKind.YTDLP,
+            kind = JobKind.COMBINE,
             title = title,
             command = command,
             progressText = "Starting...",
@@ -456,12 +421,20 @@ class AppController(
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    engine.executeYtDlp(
-                        jobId = jobId,
-                        args = args,
-                        onLine = { line -> appendLog(jobId, line) },
-                        onProgress = { progress, text -> updateProgress(jobId, progress, text) },
-                    )
+                    engine.writeTextFile(listTarget.actualPath, listContent)
+                    val total = inputs.sumOf { engine.probeDuration(it) ?: 0.0 }
+                    val duration = total.takeIf { it > 0.05 }
+                    try {
+                        engine.executeFfmpeg(
+                            jobId = jobId,
+                            args = args,
+                            durationSeconds = duration,
+                            onLine = { line -> appendLog(jobId, line) },
+                            onProgress = { progress, text -> updateProgress(jobId, progress, text) },
+                        )
+                    } finally {
+                        engine.deleteFile(listTarget.actualPath)
+                    }
                 }
                 finishJob(jobId, result)
             } catch (t: Throwable) {
@@ -470,8 +443,175 @@ class AppController(
         }
     }
 
-    private fun hostOf(url: String): String =
-        url.substringAfter("://", url).substringBefore("/").substringBefore("?").ifBlank { url }.take(48)
+    // ---------------------------------------------------------------- split options
+
+    fun updateSplit(transform: (SplitSpec) -> SplitSpec) {
+        val updated = transform(_state.value.splitSpec)
+        _state.value = _state.value.copy(splitSpec = updated)
+        store.putString(KEY_SPLIT, json.encodeToString(updated))
+    }
+
+    fun setSplitPath(path: String) {
+        val current = _state.value
+        val changed = path.trim() != current.splitSpec.input.trim()
+        val next = current.splitSpec.copy(input = path)
+        _state.value = current.copy(
+            splitSpec = next,
+            splitDurationSeconds = if (changed) null else current.splitDurationSeconds,
+            splitProbing = false,
+        )
+        store.putString(KEY_SPLIT, json.encodeToString(next))
+    }
+
+    fun setSplitFile(file: PickedFile?) {
+        if (file == null) return
+        val actual = engine.resolveFilePath(file.actualPath)
+        val current = _state.value
+        val next = current.splitSpec.copy(input = actual)
+        _state.value = current.copy(
+            splitSpec = next,
+            splitDurationSeconds = null,
+            splitProbing = true,
+        )
+        store.putString(KEY_SPLIT, json.encodeToString(next))
+        probeSplitInput(actual)
+    }
+
+    fun probeCurrentSplitInput() {
+        val path = _state.value.splitSpec.input.trim()
+        if (path.isEmpty() || _state.value.splitProbing) return
+        _state.value = _state.value.copy(splitProbing = true)
+        probeSplitInput(path)
+    }
+
+    private fun probeSplitInput(actualPath: String) {
+        scope.launch {
+            val duration = try {
+                withContext(Dispatchers.IO) { engine.probeDuration(actualPath) }
+            } catch (t: Throwable) {
+                null
+            }
+            val current = _state.value
+            if (current.splitSpec.input.trim() == actualPath.trim()) {
+                _state.value = current.copy(
+                    splitDurationSeconds = duration?.takeIf { it > 0.0 },
+                    splitProbing = false,
+                )
+            }
+        }
+    }
+
+    fun startSplit() {
+        val st = _state.value
+        val spec = st.splitSpec
+        if (!st.tools.ffmpegReady) return
+        if (!Validation.validateSplit(spec).ok) return
+
+        val dir = engine.resolvePath(spec.outputDir).ifBlank { engine.defaultOutputDir() }
+        val input = engine.resolvePath(spec.input)
+        val prefix = SplitCommands.prefix(spec)
+        val extension = SplitCommands.extension(spec)
+        val jobId = "job-${++jobCounter}"
+        val sourceName = PathUtil.fileName(input).ifBlank { "input" }
+
+        val (title, command, run: suspend (String) -> EngineResult) = when (spec.mode) {
+            SplitMode.SEGMENTS -> {
+                val pattern = SplitCommands.segmentPattern(spec, dir)
+                val segmentSeconds = Validation.parseTimeToSeconds(spec.segmentSeconds) ?: 60.0
+                val segmentTime = spec.segmentSeconds.trim().ifBlank { "60" }
+                val args = SplitCommands.buildSegmentArgs(spec, input, pattern, segmentTime, segmentSeconds)
+                val commandText = SplitCommands.preview(args)
+                val jobTitle = "Split $sourceName into ${segmentTime}s segments"
+                val runner: suspend (String) -> EngineResult = { id ->
+                    val result = engine.executeFfmpeg(
+                        jobId = id,
+                        args = args,
+                        durationSeconds = st.splitDurationSeconds,
+                        onLine = { line -> appendLog(id, line) },
+                        onProgress = { progress, text -> updateProgress(id, progress, text) },
+                    )
+                    if (result.exitCode == 0 && result.error == null) {
+                        result.copy(savedPaths = engine.listOutputs(dir, "$prefix-", ".$extension"))
+                    } else {
+                        result
+                    }
+                }
+                Triple(jobTitle, commandText, runner)
+            }
+            SplitMode.RANGES -> {
+                val ranges = try {
+                    SplitCommands.parseRanges(spec.ranges)
+                } catch (t: EngineException) {
+                    return
+                }
+                val argsList = ranges.mapIndexed { index, range ->
+                    val target = engine.newFfmpegTarget(dir, SplitCommands.rangeOutputName(spec, index))
+                    SplitCommands.buildRangeArgs(spec, input, range.start, range.end, target.actualPath)
+                }
+                val commandText = argsList.joinToString("\n") { SplitCommands.preview(it) }
+                val jobTitle = "Split $sourceName into ${ranges.size} parts"
+                val total = st.splitDurationSeconds
+                val runner: suspend (String) -> EngineResult = { id ->
+                    val combined = mutableListOf<String>()
+                    var lastResult = EngineResult(0)
+                    for ((index, args) in argsList.withIndex()) {
+                        val range = ranges[index]
+                        val duration = when {
+                            range.end != null -> (range.end - range.start).coerceAtLeast(0.0)
+                            total != null -> (total - range.start).coerceAtLeast(0.0)
+                            else -> null
+                        }
+                        val partIndex = index
+                        val partCount = argsList.size
+                        val result = engine.executeFfmpeg(
+                            jobId = id,
+                            args = args,
+                            durationSeconds = duration,
+                            onLine = { line -> appendLog(id, line) },
+                            onProgress = { progress, text ->
+                                val mapped = progress?.let { ((partIndex + it) / partCount).coerceIn(0.0f, 1.0f) }
+                                val text2 = if (partCount > 1) "Part ${partIndex + 1}/$partCount · $text" else text
+                                updateProgress(id, mapped, text2)
+                            },
+                        )
+                        combined += result.savedPaths
+                        lastResult = result
+                        if (result.exitCode != 0 || result.error != null) break
+                    }
+                    if (lastResult.exitCode == 0 && lastResult.error == null) {
+                        EngineResult(0, savedPaths = combined.distinct())
+                    } else {
+                        lastResult
+                    }
+                }
+                Triple(jobTitle, commandText, runner)
+            }
+        }
+
+        val job = JobRecord(
+            id = jobId,
+            kind = JobKind.SPLIT,
+            title = title,
+            command = command,
+            progressText = "Starting...",
+            log = listOf("$ $command"),
+            startedLabel = clockLabel(),
+        )
+        _state.value = st.copy(
+            jobs = listOf(job) + st.jobs,
+            expandedJobId = jobId,
+            tab = AppTab.ACTIVITY,
+        )
+
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { run(jobId) }
+                finishJob(jobId, result)
+            } catch (t: Throwable) {
+                finishJobException(jobId, t)
+            }
+        }
+    }
 
     // ---------------------------------------------------------------- jobs
 
@@ -609,17 +749,20 @@ class AppController(
         if (target == null || target.actualPath.isBlank()) return
         val current = _state.value
         val ffmpeg = current.ffmpegSpec.copy(outputDir = target.actualPath)
-        val yt = current.ytSpec.copy(outputDir = target.actualPath)
+        val combine = current.combineSpec.copy(outputDir = target.actualPath)
+        val split = current.splitSpec.copy(outputDir = target.actualPath)
         _state.value = current.copy(
             outputDir = target.actualPath,
             outputDirLabel = target.displayPath.ifBlank { engine.displayNameFor(target.actualPath) },
             ffmpegSpec = ffmpeg,
-            ytSpec = yt,
+            combineSpec = combine,
+            splitSpec = split,
         )
         store.putString(KEY_OUTPUT_DIR, target.actualPath)
         store.putString(KEY_OUTPUT_LABEL, target.displayPath.ifBlank { target.actualPath })
         store.putString(KEY_FFMPEG, json.encodeToString(ffmpeg))
-        store.putString(KEY_YTDLP, json.encodeToString(yt))
+        store.putString(KEY_COMBINE, json.encodeToString(combine))
+        store.putString(KEY_SPLIT, json.encodeToString(split))
     }
 
     fun resetOutputDirectory() {
@@ -662,35 +805,13 @@ class AppController(
         }
     }
 
-    fun updateYtDlp() {
-        if (!engine.supportsToolInstall || _state.value.toolBusy) return
-        _state.value = _state.value.copy(
-            toolBusy = true,
-            toolMessage = "Downloading the latest yt-dlp...",
-            tools = _state.value.tools.copy(loading = true, error = null),
-        )
-        scope.launch {
-            try {
-                val status = withContext(Dispatchers.IO) {
-                    engine.updateYtDlp { line -> _state.value = _state.value.copy(toolMessage = line.takeLast(180)) }
-                }
-                _state.value = _state.value.copy(tools = status)
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(
-                    tools = _state.value.tools.copy(loading = false, error = t.message ?: "Updating yt-dlp failed.", canInstall = engine.supportsToolInstall),
-                )
-            } finally {
-                _state.value = _state.value.copy(toolBusy = false, toolMessage = null)
-            }
-        }
-    }
-
     companion object {
         private const val MAX_LOG_LINES = 900
         private const val KEY_THEME = "theme.mode"
         private const val KEY_DYNAMIC = "theme.dynamic"
         private const val KEY_FFMPEG = "spec.ffmpeg"
-        private const val KEY_YTDLP = "spec.ytdlp"
+        private const val KEY_COMBINE = "spec.combine"
+        private const val KEY_SPLIT = "spec.split"
         private const val KEY_OUTPUT_DIR = "output.dir"
         private const val KEY_OUTPUT_LABEL = "output.label"
     }

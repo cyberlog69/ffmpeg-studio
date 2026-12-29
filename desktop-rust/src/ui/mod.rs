@@ -1,7 +1,9 @@
+pub mod combine;
 pub mod convert;
 pub mod download;
 pub mod jobs;
 pub mod settings;
+pub mod split;
 
 use crate::app::{AppTab, Studio};
 use crate::theme::*;
@@ -87,7 +89,7 @@ impl Studio {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
             let total = ui.available_width();
-            let w = total / 4.0;
+            let w = total / AppTab::ALL.len() as f32;
             for tab in AppTab::ALL {
                 if nav_item_horizontal(ui, p, tab, self.tab == tab, running, w) {
                     self.tab = tab;
@@ -100,15 +102,29 @@ impl Studio {
         ui.add_space(if wide { 20.0 } else { 10.0 });
         self.header(ui, p, wide);
 
-        if !self.tools.loading && !self.tools.all_ready() {
+        let tools_banner = match self.tab {
+            AppTab::Settings => None,
+            AppTab::Download | AppTab::Jobs => {
+                if self.tools.loading || self.tools.all_ready() {
+                    None
+                } else if !self.tools.ffmpeg_ready() && !self.tools.yt_dlp_ready() {
+                    Some("FFmpeg and yt-dlp were not found. Install them in Settings to convert, combine, split and download.")
+                } else if !self.tools.ffmpeg_ready() {
+                    Some("FFmpeg was not found. Install it in Settings to convert, combine, split and download.")
+                } else {
+                    Some("yt-dlp was not found. Install it in Settings to download media.")
+                }
+            }
+            AppTab::Convert | AppTab::Combine | AppTab::Split => {
+                if self.tools.loading || self.tools.ffmpeg_ready() {
+                    None
+                } else {
+                    Some("FFmpeg was not found. Install it in Settings to convert, combine and split files.")
+                }
+            }
+        };
+        if let Some(message) = tools_banner {
             ui.add_space(10.0);
-            let message = if !self.tools.ffmpeg_ready() && !self.tools.yt_dlp_ready() {
-                "FFmpeg and yt-dlp were not found. Install them in Settings to convert and download."
-            } else if !self.tools.ffmpeg_ready() {
-                "FFmpeg was not found. Install it in Settings to convert files."
-            } else {
-                "yt-dlp was not found. Install it in Settings to download media."
-            };
             let mut open_settings = false;
             banner_custom(ui, p, BannerTone::Error, |ui| {
                 ui.horizontal(|ui| {
@@ -149,6 +165,8 @@ impl Studio {
         match self.tab {
             AppTab::Convert => self.convert_screen(ui, p),
             AppTab::Download => self.download_screen(ui, p),
+            AppTab::Combine => self.combine_screen(ui, p),
+            AppTab::Split => self.split_screen(ui, p),
             AppTab::Jobs => self.jobs_screen(ui, p),
             AppTab::Settings => self.settings_screen(ui, p),
         }

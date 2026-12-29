@@ -51,7 +51,7 @@ impl Studio {
             hint(
                 ui,
                 p,
-                "Conversions and downloads both save here. The folder must already exist or be creatable by your user account.",
+                "Conversions, combines, splits and downloads all save here by default. The folder must already exist or be creatable by your user account.",
             );
         });
     }
@@ -166,7 +166,7 @@ impl Studio {
             hint(
                 ui,
                 p,
-                "Every conversion and download runs on this device. Nothing is uploaded to a server.",
+                "Every conversion, combine, split and download runs on this device. Nothing is uploaded to a server.",
             );
         });
     }

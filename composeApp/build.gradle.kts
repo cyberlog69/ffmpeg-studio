@@ -36,7 +36,7 @@ kotlin {
             implementation(libs.androidx.core.ktx)
             implementation(libs.android.material)
             implementation(libs.kotlinx.coroutines.android)
-            implementation(libs.youtubedl.library)
+            // Bundled FFmpeg runner. The yt-dlp library itself is not used by this app.
             implementation(libs.youtubedl.ffmpeg)
         }
     }

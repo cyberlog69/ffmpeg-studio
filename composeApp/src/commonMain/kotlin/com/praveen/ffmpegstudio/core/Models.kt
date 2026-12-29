@@ -57,6 +57,10 @@ object ContainerCatalog {
         "ogg" -> "libvorbis"
         else -> "aac"
     }
+
+    /** Containers offered for Combine and Split. GIF is left out because the concat
+     *  demuxer and the segment muxer do not produce useful GIF output. */
+    val combineSplitContainers: List<ContainerInfo> = all.filterNot { it.gif }
 }
 
 @Serializable
@@ -405,172 +409,47 @@ object FfmpegSpecRules {
 }
 
 @Serializable
-enum class DownloadMode(val label: String) {
-    VIDEO_AUDIO("Video + audio"),
-    VIDEO_ONLY("Video only"),
-    AUDIO_ONLY("Audio only"),
-}
-
-enum class YtQuality(val id: String, val label: String, val height: Int? = null) {
-    BEST("best", "Best available"),
-    Q2160("2160", "Up to 2160p (4K)", 2160),
-    Q1440("1440", "Up to 1440p (QHD)", 1440),
-    Q1080("1080", "Up to 1080p (Full HD)", 1080),
-    Q720("720", "Up to 720p (HD)", 720),
-    Q480("480", "Up to 480p", 480),
-    Q360("360", "Up to 360p", 360),
-}
-
-object YtQualityCatalog {
-    val all = YtQuality.entries
-    fun byId(id: String): YtQuality = all.firstOrNull { it.id == id } ?: YtQuality.BEST
-}
-
-data class MergeContainer(val id: String, val label: String)
-
-object MergeContainers {
-    val all = listOf(
-        MergeContainer("mp4", "MP4"),
-        MergeContainer("mkv", "MKV"),
-        MergeContainer("webm", "WebM"),
-        MergeContainer("auto", "Let yt-dlp choose"),
-    )
-}
-
-data class AudioFormatOption(val id: String, val label: String)
-
-object YtAudioFormats {
-    val all = listOf(
-        AudioFormatOption("mp3", "MP3"),
-        AudioFormatOption("m4a", "M4A (AAC)"),
-        AudioFormatOption("opus", "Opus"),
-        AudioFormatOption("flac", "FLAC"),
-        AudioFormatOption("wav", "WAV"),
-        AudioFormatOption("vorbis", "Vorbis"),
-        AudioFormatOption("best", "Keep original audio"),
-    )
-}
-
-data class CookieBrowser(val id: String, val label: String)
-
-object CookieBrowsers {
-    val all = listOf(
-        CookieBrowser("none", "None"),
-        CookieBrowser("chrome", "Chrome"),
-        CookieBrowser("edge", "Edge"),
-        CookieBrowser("firefox", "Firefox"),
-        CookieBrowser("brave", "Brave"),
-    )
+enum class CombineMode(val label: String) {
+    COPY("Copy streams"),
+    REENCODE("Re-encode"),
 }
 
 @Serializable
-data class YtDlpSpec(
-    val url: String = "",
-    val mode: DownloadMode = DownloadMode.VIDEO_AUDIO,
-    val quality: String = "best",
-    val formatId: String = "",
-    val formatHasVideo: Boolean = false,
-    val formatNeedsAudio: Boolean = false,
-    val customFormat: String = "",
-    val mergeContainer: String = "mp4",
-    val audioFormat: String = "mp3",
-    val audioQuality: Int = 0,
+enum class SplitMode(val label: String) {
+    SEGMENTS("Fixed length segments"),
+    RANGES("Custom ranges"),
+}
+
+@Serializable
+data class CombineSpec(
+    val inputs: List<String> = emptyList(),
     val outputDir: String = "",
-    val outputTemplate: String = "%(title).120B [%(id)s].%(ext)s",
-    val playlist: Boolean = false,
-    val playlistItems: String = "",
-    val subtitles: Boolean = false,
-    val autoSubtitles: Boolean = false,
-    val subtitleLangs: String = "en",
-    val embedSubtitles: Boolean = false,
-    val embedThumbnail: Boolean = false,
-    val embedMetadata: Boolean = false,
-    val writeThumbnail: Boolean = false,
-    val writeDescription: Boolean = false,
-    val writeInfoJson: Boolean = false,
-    val restrictFilenames: Boolean = false,
-    val concurrentFragments: Int = 4,
-    val retries: Int = 10,
-    val rateLimit: String = "",
-    val cookiesFromBrowser: String = "none",
-    val cookiesFile: String = "",
+    val outputName: String = "combined",
+    val overwrite: Boolean = true,
+    val container: String = "mp4",
+    val mode: CombineMode = CombineMode.COPY,
+    val quality: Int = 23,
+    val preset: String = "medium",
+    val audioBitrate: String = "192k",
     val extraArgs: String = "",
 )
 
-object YtDlpSpecRules {
-    fun keepDestination(current: YtDlpSpec, fresh: YtDlpSpec): YtDlpSpec = fresh.copy(
-        url = current.url,
-        outputDir = current.outputDir,
-    )
-}
-
-// Metadata shown in the Download screen after a yt-dlp lookup.
-
-data class VideoFormatInfo(
-    val id: String,
-    val ext: String,
-    val width: Int?,
-    val height: Int?,
-    val fps: Double?,
-    val vcodec: String?,
-    val acodec: String?,
-    val filesize: Long?,
-    val note: String?,
-    val tbr: Double?,
-    val protocol: String?,
-) {
-    val hasVideo: Boolean = !vcodec.isNullOrBlank() && vcodec != "none"
-    val hasAudio: Boolean = !acodec.isNullOrBlank() && acodec != "none"
-    val needsAudio: Boolean = hasVideo && !hasAudio
-
-    val shortCodec: String
-        get() {
-            val v = when {
-                !hasVideo -> null
-                vcodec!!.startsWith("avc") || vcodec.startsWith("h264") -> "H.264"
-                vcodec.startsWith("hev") || vcodec.startsWith("h265") -> "H.265"
-                vcodec.startsWith("vp9") -> "VP9"
-                vcodec.startsWith("vp8") -> "VP8"
-                vcodec.startsWith("av01") || vcodec.startsWith("av1") -> "AV1"
-                else -> vcodec.substringBefore('.').take(8)
-            }
-            val a = when {
-                !hasAudio -> null
-                acodec!!.startsWith("mp4a") -> "AAC"
-                acodec.startsWith("opus") -> "Opus"
-                acodec.startsWith("vorbis") -> "Vorbis"
-                acodec.startsWith("mp3") -> "MP3"
-                else -> acodec.substringBefore('.').take(8)
-            }
-            return listOfNotNull(v, a).joinToString(" + ").ifEmpty { "Storyboard / metadata" }
-        }
-
-    val label: String
-        get() {
-            val sizeText = filesize?.let { " · " + formatBytes(it) } ?: ""
-            val fpsText = fps?.takeIf { it > 0 }?.let { " · " + trimNumber(it) + " fps" } ?: ""
-            val res = when {
-                height != null && height > 0 -> "${height}p"
-                note != null -> note
-                else -> "Audio"
-            }
-            val prefix = if (hasVideo) res else "Audio only"
-            return "$prefix · ${shortCodec} · .$ext$fpsText$sizeText  [${id}]"
-        }
-}
-
-data class VideoInfo(
-    val id: String,
-    val title: String,
-    val uploader: String?,
-    val durationSeconds: Double?,
-    val thumbnailUrl: String?,
-    val webpageUrl: String?,
-    val extractor: String?,
-    val formats: List<VideoFormatInfo>,
-) {
-    val durationLabel: String? get() = durationSeconds?.let { formatClock(it) }
-}
+@Serializable
+data class SplitSpec(
+    val input: String = "",
+    val outputDir: String = "",
+    val outputName: String = "part",
+    val overwrite: Boolean = true,
+    val mode: SplitMode = SplitMode.SEGMENTS,
+    val segmentSeconds: String = "60",
+    val ranges: String = "",
+    val container: String = "mp4",
+    val reencode: Boolean = false,
+    val quality: Int = 23,
+    val preset: String = "medium",
+    val audioBitrate: String = "192k",
+    val extraArgs: String = "",
+)
 
 data class PickedFile(val displayPath: String, val actualPath: String)
 
@@ -579,15 +458,13 @@ data class ToolInfo(val path: String, val version: String)
 data class ToolStatus(
     val ffmpeg: ToolInfo? = null,
     val ffprobe: ToolInfo? = null,
-    val ytDlp: ToolInfo? = null,
     val loading: Boolean = false,
     val error: String? = null,
     val canInstall: Boolean = false,
     val bundled: Boolean = false,
 ) {
     val ffmpegReady: Boolean get() = ffmpeg != null
-    val ytDlpReady: Boolean get() = ytDlp != null
-    val allReady: Boolean get() = ffmpegReady && ytDlpReady
+    val allReady: Boolean get() = ffmpegReady
 }
 
 data class OutputTarget(val displayPath: String, val actualPath: String)
@@ -601,35 +478,33 @@ data class EngineResult(
 interface Engine {
     val platformName: String
     val supportsDynamicColor: Boolean
-    val supportsBrowserCookies: Boolean
     val supportsDirectoryPicker: Boolean
     val supportsToolInstall: Boolean
     val defaultOutputLabel: String
 
     fun defaultOutputDir(): String
     fun newFfmpegTarget(outputDir: String, fileName: String): OutputTarget
-    fun newYtDlpTarget(outputDir: String): OutputTarget
     fun resolvePath(displayPath: String): String
     fun resolveFilePath(path: String): String = resolvePath(path)
     fun displayNameFor(path: String): String = path
 
+    /** Writes a small text file (used for the combine file list). Throws EngineException on failure. */
+    fun writeTextFile(actualPath: String, content: String)
+
+    /** Deletes a file if it exists. Never throws. */
+    fun deleteFile(actualPath: String)
+
+    /** Lists files in [dir] whose name is [prefix] plus digits plus [extension], sorted by name. */
+    fun listOutputs(dir: String, prefix: String, extension: String): List<String>
+
     suspend fun inspectTools(): ToolStatus
     suspend fun installTools(onLine: (String) -> Unit): ToolStatus
-    suspend fun updateYtDlp(onLine: (String) -> Unit): ToolStatus
-    suspend fun fetchInfo(url: String, jobId: String): VideoInfo
     suspend fun probeDuration(actualInputPath: String): Double?
 
     suspend fun executeFfmpeg(
         jobId: String,
         args: List<String>,
         durationSeconds: Double?,
-        onLine: (String) -> Unit,
-        onProgress: (Float?, String) -> Unit,
-    ): EngineResult
-
-    suspend fun executeYtDlp(
-        jobId: String,
-        args: List<String>,
         onLine: (String) -> Unit,
         onProgress: (Float?, String) -> Unit,
     ): EngineResult

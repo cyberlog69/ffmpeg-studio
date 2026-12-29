@@ -41,8 +41,8 @@ No all-caps tracking tricks. Log and command blocks are the only places where mo
 
 ## Layout and components
 
-- One shell for both platforms. A left navigation rail appears at 920 dp and wider; a bottom navigation bar appears below that. The same four destinations exist in both: Convert, Download, Jobs, Settings.
-- Screens widen to a 920 dp reading column for Settings. Convert and Download become two-column workbenches at 960 dp and wider: options on the left, a command preview, validation and primary action on the right. On narrow windows the preview follows the options.
+- One shell for both platforms. A left navigation rail appears at 920 dp and wider; a bottom navigation bar appears below that. Windows desktop has six destinations: Convert, Download, Combine, Split, Jobs, Settings. Android has five: Convert, Combine, Split, Jobs, Settings, because yt-dlp Download is desktop-only.
+- Screens widen to a 920 dp reading column for Settings. Convert, Combine, Split and desktop Download become two-column workbenches at 960 dp and wider: options on the left, a command preview, validation and primary action on the right. On narrow windows the preview follows the options.
 - Surfaces are 16 dp rounded cards with a 1 dp `outlineVariant` border and no shadow, except the command preview which sits one elevation higher through color, not shadow.
 - Inputs and dropdowns are 12 dp rounded. Pills are reserved for state chips, never for whole forms.
 - Each option group is a collapsible section. Collapsed sections keep a one-line summary of the active settings, so a glance down the column tells the whole recipe.
@@ -50,7 +50,7 @@ No all-caps tracking tricks. Log and command blocks are the only places where mo
 
 ## Content rules
 
-- Primary actions name the real operation: "Convert file", "Fetch formats", "Download now", "Install tools", "Update yt-dlp".
+- Primary actions name the real operation: "Convert file", "Fetch formats", "Download now", "Combine now", "Split now", "Install tools", "Update yt-dlp".
 - Every data surface has empty, loading and error states. A missing tool is a banner with a direct path to Settings, not a disabled button with no explanation.
 - Every interactive control is wired. There are no "coming soon" controls.
 - No em dashes in interface text. Use commas, periods, colons or parentheses.
@@ -60,7 +60,7 @@ No all-caps tracking tricks. Log and command blocks are the only places where mo
 
 - Windows desktop: Rust crate `desktop-rust` using egui and eframe with the palette above hard-coded as `LIGHT` and `DARK` in `theme.rs`. Serif and sans faces come from the Windows font stack (Georgia, Segoe UI, Consolas) and the Material Icons Round font is embedded from `desktop-rust/assets`. The window title bar follows the in-app theme through the viewport theme command.
 - Android: Kotlin Compose Material 3 in `composeApp`, with light and dark Workshop Paper schemes, Material Rounded icons and dynamic colour from the wallpaper on Android 12 and later when the user picks Follow system. Dynamic colour is not offered on the Windows desktop build.
-- Both builds share the same section grammar, labels, helper text, validation messages and command preview. Where a platform cannot support an action (browser cookies on Android, choosing a folder on Android), the UI explains it instead of showing a dead control.
+- Both builds share the same section grammar, labels, helper text, validation messages and command preview for Convert, Combine, Split, Jobs and Settings. Where a platform does not offer an action (yt-dlp Download on Android, browser cookies, choosing a folder on Android), the UI does not show a dead control.
 
 ## Contrast checks
 

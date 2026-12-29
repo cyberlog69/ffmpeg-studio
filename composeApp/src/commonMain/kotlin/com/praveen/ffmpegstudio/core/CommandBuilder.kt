@@ -393,110 +393,214 @@ object FfmpegCommands {
     }
 }
 
-object YtDlpCommands {
-    fun preview(args: List<String>): String = ShellArgs.join(listOf("yt-dlp") + args)
+object CombineCommands {
+    fun preview(args: List<String>): String = ShellArgs.join(listOf("ffmpeg") + args)
 
-    fun formatSelector(spec: YtDlpSpec): String {
-        val custom = spec.customFormat.trim()
-        if (custom.isNotEmpty()) return custom
-        val chosen = spec.formatId.trim()
-        if (chosen.isNotEmpty()) {
-            return if (spec.mode == DownloadMode.VIDEO_AUDIO && spec.formatNeedsAudio) {
-                "$chosen+bestaudio/$chosen/best"
-            } else {
-                chosen
-            }
-        }
-        if (spec.mode == DownloadMode.AUDIO_ONLY) return "bestaudio/best"
+    fun outputName(spec: CombineSpec): String =
+        PathUtil.sanitizeFileName(spec.outputName.ifBlank { "combined" })
 
-        val height = YtQualityCatalog.byId(spec.quality).height
-        val cap = height?.let { "[height<=$it]" } ?: ""
-        if (spec.mode == DownloadMode.VIDEO_ONLY) {
-            return when (spec.mergeContainer) {
-                "mp4" -> "bestvideo[ext=mp4]$cap/bestvideo$cap/best$cap/best"
-                "webm" -> "bestvideo[ext=webm]$cap/bestvideo$cap/best$cap/best"
-                else -> "bestvideo$cap/best$cap/best"
-            }
-        }
-        return when (spec.mergeContainer) {
-            "mp4" -> "bestvideo[ext=mp4]$cap+bestaudio[ext=m4a]/bestvideo[ext=mp4]$cap+bestaudio/bestvideo$cap+bestaudio/best$cap/best"
-            "webm" -> "bestvideo[ext=webm]$cap+bestaudio[ext=webm]/bestvideo[ext=webm]$cap+bestaudio/bestvideo$cap+bestaudio/best$cap/best"
-            else -> "bestvideo$cap+bestaudio/bestvideo$cap+best/best$cap/best"
-        }
+    fun outputPath(spec: CombineSpec, dir: String): String {
+        val ext = ContainerCatalog.byId(spec.container).extension
+        return PathUtil.join(dir, "${outputName(spec)}.$ext")
     }
 
-    fun buildArgs(spec: YtDlpSpec): List<String> {
+    fun listPath(spec: CombineSpec, dir: String): String =
+        PathUtil.join(dir, "${outputName(spec)}.concat.txt")
+
+    fun concatListContent(inputs: List<String>): String = inputs
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .joinToString("") { "file '${it.replace("'", "'\\''")}'\n" }
+
+    fun buildArgs(spec: CombineSpec, listPath: String, outputPath: String): List<String> {
+        val container = ContainerCatalog.byId(spec.container)
         val args = mutableListOf<String>()
-        args += "--newline"
-        args += if (spec.playlist) "--yes-playlist" else "--no-playlist"
-        if (spec.playlist && spec.playlistItems.isNotBlank()) {
-            args += "--playlist-items"
-            args += spec.playlistItems.trim()
-        }
-
-        if (spec.mode == DownloadMode.AUDIO_ONLY) {
-            args += "-f"
-            args += formatSelector(spec)
-            if (spec.audioFormat != "best") {
-                args += "-x"
-                args += "--audio-format"
-                args += spec.audioFormat
-                args += "--audio-quality"
-                args += spec.audioQuality.coerceIn(0, 10).toString()
+        args += "-hide_banner"
+        args += "-nostdin"
+        args += if (spec.overwrite) "-y" else "-n"
+        args += "-loglevel"
+        args += "info"
+        args += "-f"
+        args += "concat"
+        args += "-safe"
+        args += "0"
+        args += "-i"
+        args += listPath
+        when (spec.mode) {
+            CombineMode.COPY -> {
+                args += "-c"
+                args += "copy"
             }
-        } else {
-            args += "-f"
-            args += formatSelector(spec)
-            if (spec.mode == DownloadMode.VIDEO_AUDIO && spec.mergeContainer != "auto") {
-                args += "--merge-output-format"
-                args += spec.mergeContainer
+            CombineMode.REENCODE -> {
+                if (container.audioOnly) {
+                    args += "-vn"
+                    appendReencodeAudio(args, container.id, spec.audioBitrate)
+                } else {
+                    appendReencodeVideo(args, container.id, spec.quality, spec.preset.trim())
+                    appendReencodeAudio(args, container.id, spec.audioBitrate)
+                    if (container.fastStartCapable) {
+                        args += "-movflags"
+                        args += "+faststart"
+                    }
+                }
             }
-        }
-
-        args += "-P"
-        args += spec.outputDir
-        args += "-o"
-        args += spec.outputTemplate.ifBlank { "%(title).120B [%(id)s].%(ext)s" }
-
-        val wantSubs = spec.subtitles || spec.autoSubtitles || spec.embedSubtitles
-        if (wantSubs) {
-            if (spec.subtitles || spec.embedSubtitles) args += "--write-subs"
-            if (spec.autoSubtitles) args += "--write-auto-subs"
-            args += "--sub-langs"
-            args += spec.subtitleLangs.trim().ifBlank { "en" }
-            if (spec.embedSubtitles) args += "--embed-subs"
-        }
-        if (spec.embedThumbnail) args += "--embed-thumbnail"
-        if (spec.embedMetadata) args += "--embed-metadata"
-        if (spec.writeThumbnail) args += "--write-thumbnail"
-        if (spec.writeDescription) args += "--write-description"
-        if (spec.writeInfoJson) args += "--write-info-json"
-        if (spec.restrictFilenames) args += "--restrict-filenames"
-        if (spec.concurrentFragments > 1) {
-            args += "--concurrent-fragments"
-            args += spec.concurrentFragments.toString()
-        }
-        if (spec.retries > 0) {
-            args += "--retries"
-            args += spec.retries.toString()
-            args += "--fragment-retries"
-            args += spec.retries.toString()
-        }
-        if (spec.rateLimit.isNotBlank()) {
-            args += "--limit-rate"
-            args += spec.rateLimit.trim()
-        }
-        if (spec.cookiesFromBrowser != "none") {
-            args += "--cookies-from-browser"
-            args += spec.cookiesFromBrowser
-        }
-        if (spec.cookiesFile.isNotBlank()) {
-            args += "--cookies"
-            args += spec.cookiesFile.trim()
         }
         args += ShellArgs.tokenize(spec.extraArgs)
-        args += spec.url.trim()
+        args += outputPath
         return args
+    }
+}
+
+object SplitCommands {
+    fun preview(args: List<String>): String = ShellArgs.join(listOf("ffmpeg") + args)
+
+    fun prefix(spec: SplitSpec): String =
+        PathUtil.sanitizeFileName(spec.outputName.ifBlank { "part" })
+
+    fun extension(spec: SplitSpec): String = ContainerCatalog.byId(spec.container).extension
+
+    /** A parsed range: start seconds and an optional end (null means to the end of the file). */
+    data class Range(val start: Double, val end: Double?)
+
+    fun parseRanges(text: String): List<Range> {
+        val ranges = mutableListOf<Range>()
+        for (raw in text.lines()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            val dash = line.indexOf('-')
+            if (dash <= 0) throw EngineException("Range \"$line\" needs a dash, for example 00:00-00:30 or 00:30-end.")
+            val start = Validation.parseTimeToSeconds(line.substring(0, dash))
+                ?: throw EngineException("Start time on \"$line\" must look like 12.5, 01:30 or 00:01:30.5.")
+            val endText = line.substring(dash + 1).trim()
+            val end = when {
+                endText.isEmpty() || endText.equals("end", ignoreCase = true) -> null
+                else -> Validation.parseTimeToSeconds(endText)
+                    ?: throw EngineException("End time on \"$line\" must look like 12.5, 01:30, 00:01:30.5 or end.")
+            }
+            if (end != null && end <= start) {
+                throw EngineException("Range \"$line\" must end after it starts.")
+            }
+            ranges += Range(start, end)
+        }
+        if (ranges.isEmpty()) {
+            throw EngineException("Add at least one range, one per line, for example 00:00-00:30.")
+        }
+        if (ranges.size > 50) {
+            throw EngineException("Split into 50 ranges or fewer at a time.")
+        }
+        return ranges
+    }
+
+    fun rangeOutputName(spec: SplitSpec, index: Int): String =
+        "${prefix(spec)}-${(index + 1).toString().padStart(2, '0')}.${extension(spec)}"
+
+    fun segmentPattern(spec: SplitSpec, dir: String): String =
+        PathUtil.join(dir, "${prefix(spec)}-%02d.${extension(spec)}")
+
+    fun buildSegmentArgs(spec: SplitSpec, inputPath: String, pattern: String, segmentTime: String, segmentSeconds: Double): List<String> {
+        val container = ContainerCatalog.byId(spec.container)
+        val args = mutableListOf<String>()
+        args += "-hide_banner"
+        args += "-nostdin"
+        args += if (spec.overwrite) "-y" else "-n"
+        args += "-loglevel"
+        args += "info"
+        args += "-i"
+        args += inputPath
+        appendSplitCodecArgs(args, spec)
+        if (spec.reencode && !container.audioOnly) {
+            args += "-force_key_frames"
+            args += "expr:gte(t,n_forced*${trimNumber(segmentSeconds, 3)})"
+        }
+        args += ShellArgs.tokenize(spec.extraArgs)
+        args += "-f"
+        args += "segment"
+        args += "-segment_time"
+        args += segmentTime
+        args += "-reset_timestamps"
+        args += "1"
+        args += "-segment_start_number"
+        args += "1"
+        args += pattern
+        return args
+    }
+
+    fun buildRangeArgs(spec: SplitSpec, inputPath: String, start: Double, end: Double?, outputPath: String): List<String> {
+        val args = mutableListOf<String>()
+        args += "-hide_banner"
+        args += "-nostdin"
+        args += if (spec.overwrite) "-y" else "-n"
+        args += "-loglevel"
+        args += "info"
+        args += "-ss"
+        args += trimNumber(start, 3)
+        args += "-i"
+        args += inputPath
+        if (end != null) {
+            args += "-t"
+            args += trimNumber((end - start).coerceAtLeast(0.0), 3)
+        }
+        appendSplitCodecArgs(args, spec)
+        args += ShellArgs.tokenize(spec.extraArgs)
+        args += outputPath
+        return args
+    }
+
+    private fun appendSplitCodecArgs(args: MutableList<String>, spec: SplitSpec) {
+        val container = ContainerCatalog.byId(spec.container)
+        if (spec.reencode) {
+            if (container.audioOnly) {
+                args += "-vn"
+                appendReencodeAudio(args, container.id, spec.audioBitrate)
+            } else {
+                appendReencodeVideo(args, container.id, spec.quality, spec.preset.trim())
+                appendReencodeAudio(args, container.id, spec.audioBitrate)
+            }
+        } else {
+            args += "-c"
+            args += "copy"
+        }
+    }
+}
+
+private fun audioCodecForContainer(containerId: String): String = when (containerId) {
+    "mp3" -> "libmp3lame"
+    "m4a" -> "aac"
+    "flac" -> "flac"
+    "wav" -> "pcm_s16le"
+    "opus" -> "libopus"
+    "ogg" -> "libvorbis"
+    "webm" -> "libopus"
+    else -> "aac"
+}
+
+private fun appendReencodeVideo(args: MutableList<String>, containerId: String, quality: Int, preset: String) {
+    if (containerId == "webm") {
+        args += "-c:v"
+        args += "libvpx-vp9"
+        args += "-crf"
+        args += quality.coerceIn(0, 63).toString()
+        args += "-b:v"
+        args += "0"
+    } else {
+        args += "-c:v"
+        args += "libx264"
+        args += "-preset"
+        args += preset
+        args += "-crf"
+        args += quality.coerceIn(0, 51).toString()
+        args += "-pix_fmt"
+        args += "yuv420p"
+    }
+}
+
+private fun appendReencodeAudio(args: MutableList<String>, containerId: String, bitrate: String) {
+    val codec = audioCodecForContainer(containerId)
+    args += "-c:a"
+    args += codec
+    if (AudioCodecCatalog.byId(codec).supportsBitrate && bitrate.isNotBlank()) {
+        args += "-b:a"
+        args += bitrate.trim()
     }
 }
 
@@ -688,41 +792,80 @@ object Validation {
         return ValidationResult(errors, warnings)
     }
 
-    fun validateYtDlp(spec: YtDlpSpec): ValidationResult {
+    fun validateCombine(spec: CombineSpec): ValidationResult {
         val errors = mutableListOf<String>()
         val warnings = mutableListOf<String>()
-        val url = spec.url.trim()
-        if (url.isEmpty()) {
-            errors += "Paste a video or playlist link first."
-        } else if (url.any { it.isWhitespace() }) {
-            errors += "A link cannot contain spaces."
+        val container = ContainerCatalog.byId(spec.container)
+        if (spec.inputs.count { it.isNotBlank() } < 2) {
+            errors += "Add at least two files to combine."
+        }
+        if (spec.inputs.any { it.isBlank() }) {
+            errors += "Remove the empty file rows before running."
         }
         if (spec.outputDir.isBlank()) errors += "Choose an output folder."
-        if (spec.outputTemplate.isBlank()) {
-            errors += "Enter an output filename template."
-        } else if (!spec.outputTemplate.contains("%(ext)s")) {
-            warnings += "Add %(ext)s to the filename template so extensions stay correct."
+        if (spec.outputName.isBlank()) errors += "Name the combined file."
+        if (container.gif) {
+            errors += "GIF is not supported for combining. Pick a video or audio container."
         }
-        if (spec.concurrentFragments !in 1..16) errors += "Concurrent fragments must be between 1 and 16."
-        if (spec.retries !in 0..50) errors += "Retries must be between 0 and 50."
-        if (spec.audioQuality !in 0..10) errors += "Audio quality must be between 0 and 10."
-        if (spec.rateLimit.isNotBlank() && !bitrateRegex.matches(spec.rateLimit.trim())) {
-            errors += "Rate limit must look like 500K or 2M, or stay empty."
+        if (spec.mode == CombineMode.REENCODE) {
+            if (!container.audioOnly) {
+                val maxQuality = if (container.id == "webm") 63 else 51
+                if (spec.quality !in 0..maxQuality) {
+                    errors += "Quality must be between 0 and $maxQuality."
+                }
+                if (container.id != "webm" && spec.preset.trim() !in VideoCodecCatalog.x264Presets) {
+                    errors += "Pick a valid preset: ${VideoCodecCatalog.x264Presets.joinToString(", ")}."
+                }
+            }
+            if (spec.audioBitrate.isNotBlank() && !bitrateRegex.matches(spec.audioBitrate.trim())) {
+                errors += "Audio bitrate must look like 128k or 192k."
+            }
+        } else {
+            warnings += "Copy mode keeps streams untouched. Every input should use the same codecs, size and frame rate, or playback may break."
         }
-        if (spec.playlist && spec.playlistItems.isNotBlank() && !Regex("""^[0-9,\-:\s]+$""").matches(spec.playlistItems.trim())) {
-            errors += "Playlist items must look like 1-3,7 or leave it empty for all."
+        return ValidationResult(errors, warnings)
+    }
+
+    fun validateSplit(spec: SplitSpec): ValidationResult {
+        val errors = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+        val container = ContainerCatalog.byId(spec.container)
+        if (spec.input.isBlank()) errors += "Choose a source file or enter its path."
+        if (spec.outputDir.isBlank()) errors += "Choose an output folder."
+        if (spec.outputName.isBlank()) errors += "Name the output files."
+        if (container.gif) {
+            errors += "GIF is not supported for splitting. Pick a video or audio container."
         }
-        if (spec.customFormat.isNotBlank() && spec.formatId.isNotBlank()) {
-            warnings += "Custom format overrides the format chosen from the list."
+        when (spec.mode) {
+            SplitMode.SEGMENTS -> {
+                val seconds = parseTimeToSeconds(spec.segmentSeconds)
+                if (seconds == null || seconds <= 0.0) {
+                    errors += "Segment length must be a positive time such as 60 or 01:30."
+                }
+            }
+            SplitMode.RANGES -> {
+                try {
+                    SplitCommands.parseRanges(spec.ranges)
+                } catch (t: EngineException) {
+                    errors += t.message ?: "The ranges could not be read."
+                }
+            }
         }
-        if (spec.cookiesFromBrowser !in CookieBrowsers.all.map { it.id }) {
-            errors += "Pick a valid browser for cookies."
-        }
-        if (spec.mode == DownloadMode.AUDIO_ONLY && spec.audioFormat !in YtAudioFormats.all.map { it.id }) {
-            errors += "Pick a valid audio format."
-        }
-        if (spec.mode != DownloadMode.AUDIO_ONLY && spec.mergeContainer !in MergeContainers.all.map { it.id }) {
-            errors += "Pick a valid merge container."
+        if (spec.reencode) {
+            if (!container.audioOnly) {
+                val maxQuality = if (container.id == "webm") 63 else 51
+                if (spec.quality !in 0..maxQuality) {
+                    errors += "Quality must be between 0 and $maxQuality."
+                }
+                if (container.id != "webm" && spec.preset.trim() !in VideoCodecCatalog.x264Presets) {
+                    errors += "Pick a valid preset: ${VideoCodecCatalog.x264Presets.joinToString(", ")}."
+                }
+            }
+            if (spec.audioBitrate.isNotBlank() && !bitrateRegex.matches(spec.audioBitrate.trim())) {
+                errors += "Audio bitrate must look like 128k or 192k."
+            }
+        } else {
+            warnings += "Stream copy cuts at the nearest keyframe, so segment lengths and range edges can be slightly off. Turn on Re-encode for exact cuts."
         }
         return ValidationResult(errors, warnings)
     }

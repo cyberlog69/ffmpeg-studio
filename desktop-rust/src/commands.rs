@@ -437,6 +437,255 @@ pub fn build_ytdlp_args(spec: &YtDlpSpec) -> Vec<String> {
     args
 }
 
+// ---------------------------------------------------------------- combine and split
+
+fn audio_codec_for_container(container_id: &str) -> &'static str {
+    match container_id {
+        "mp3" => "libmp3lame",
+        "m4a" => "aac",
+        "flac" => "flac",
+        "wav" => "pcm_s16le",
+        "opus" => "libopus",
+        "ogg" => "libvorbis",
+        "webm" => "libopus",
+        _ => "aac",
+    }
+}
+
+fn append_reencode_audio(args: &mut Vec<String>, container_id: &str, bitrate: &str) {
+    let codec = audio_codec_for_container(container_id);
+    args.extend(["-c:a".into(), codec.into()]);
+    if audio_codec_by_id(codec).supports_bitrate && !bitrate.trim().is_empty() {
+        args.extend(["-b:a".into(), bitrate.trim().into()]);
+    }
+}
+
+fn append_reencode_video(args: &mut Vec<String>, container_id: &str, quality: i32, preset: &str) {
+    if container_id == "webm" {
+        args.extend(["-c:v".into(), "libvpx-vp9".into(), "-crf".into(), quality.clamp(0, 63).to_string(), "-b:v".into(), "0".into()]);
+    } else {
+        args.extend(["-c:v".into(), "libx264".into(), "-preset".into(), preset.to_string(), "-crf".into(), quality.clamp(0, 51).to_string(), "-pix_fmt".into(), "yuv420p".into()]);
+    }
+}
+
+pub fn build_combine_args(spec: &CombineSpec, list_path: &str, output: &str) -> Vec<String> {
+    let container = container_by_id(&spec.container);
+    let mut args: Vec<String> = vec![
+        "-hide_banner".into(),
+        "-nostdin".into(),
+        if spec.overwrite { "-y".into() } else { "-n".into() },
+        "-loglevel".into(),
+        "info".into(),
+        "-f".into(),
+        "concat".into(),
+        "-safe".into(),
+        "0".into(),
+        "-i".into(),
+        list_path.to_string(),
+    ];
+    match spec.mode {
+        CombineMode::Copy => args.extend(["-c".into(), "copy".into()]),
+        CombineMode::Reencode => {
+            if container.audio_only {
+                args.push("-vn".into());
+                append_reencode_audio(&mut args, container.id, &spec.audio_bitrate);
+            } else {
+                append_reencode_video(&mut args, container.id, spec.quality, spec.preset.trim());
+                append_reencode_audio(&mut args, container.id, &spec.audio_bitrate);
+                if container.fast_start {
+                    args.extend(["-movflags".into(), "+faststart".into()]);
+                }
+            }
+        }
+    }
+    args.extend(tokenize(&spec.extra_args));
+    args.push(output.to_string());
+    args
+}
+
+pub fn validate_combine(spec: &CombineSpec) -> ValidationResult {
+    let mut errors = Vec::new();
+    let mut warnings = Vec::new();
+    let container = container_by_id(&spec.container);
+    if spec.inputs.iter().filter(|p| !p.trim().is_empty()).count() < 2 {
+        errors.push("Add at least two files to combine.".into());
+    }
+    if spec.inputs.iter().any(|p| p.trim().is_empty()) {
+        errors.push("Remove the empty file rows before running.".into());
+    }
+    if spec.output_dir.trim().is_empty() { errors.push("Choose an output folder.".into()); }
+    if spec.output_name.trim().is_empty() { errors.push("Name the combined file.".into()); }
+    if container.gif {
+        errors.push("GIF is not supported for combining. Pick a video or audio container.".into());
+    }
+    if spec.mode == CombineMode::Reencode {
+        if !container.audio_only {
+            let max_quality = if container.id == "webm" { 63 } else { 51 };
+            if !(0..=max_quality).contains(&spec.quality) {
+                errors.push(format!("Quality must be between 0 and {max_quality}."));
+            }
+            if container.id != "webm" && !X264_PRESETS.contains(&spec.preset.trim()) {
+                errors.push(format!("Pick a valid preset: {}.", X264_PRESETS.join(", ")));
+            }
+        }
+        if !spec.audio_bitrate.trim().is_empty() && !valid_bitrate(&spec.audio_bitrate) {
+            errors.push("Audio bitrate must look like 128k or 192k.".into());
+        }
+    } else {
+        warnings.push("Copy mode keeps streams untouched. Every input should use the same codecs, size and frame rate, or playback may break.".into());
+    }
+    ValidationResult { errors, warnings }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SplitRange {
+    pub start: f64,
+    pub end: Option<f64>,
+}
+
+pub fn parse_split_ranges(text: &str) -> Result<Vec<SplitRange>, String> {
+    let mut ranges = Vec::new();
+    for (idx, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() { continue; }
+        let line_no = idx + 1;
+        let Some((start_text, end_text)) = line.split_once('-') else {
+            return Err(format!("Range on line {line_no} needs a dash, for example 00:00-00:30 or 00:30-end."));
+        };
+        let start = parse_time_to_seconds(start_text).ok_or_else(|| {
+            format!("Start time on line {line_no} must look like 12.5, 01:30 or 00:01:30.5.")
+        })?;
+        let end_text = end_text.trim();
+        let end = if end_text.is_empty() || end_text.eq_ignore_ascii_case("end") {
+            None
+        } else {
+            Some(parse_time_to_seconds(end_text).ok_or_else(|| {
+                format!("End time on line {line_no} must look like 12.5, 01:30, 00:01:30.5 or end.")
+            })?)
+        };
+        if let Some(end_value) = end {
+            if end_value <= start {
+                return Err(format!("Range on line {line_no} must end after it starts."));
+            }
+        }
+        ranges.push(SplitRange { start, end });
+    }
+    if ranges.is_empty() {
+        return Err("Add at least one range, one per line, for example 00:00-00:30.".into());
+    }
+    if ranges.len() > 50 {
+        return Err("Split into 50 ranges or fewer at a time.".into());
+    }
+    Ok(ranges)
+}
+
+fn append_split_codec_args(args: &mut Vec<String>, spec: &SplitSpec) {
+    let container = container_by_id(&spec.container);
+    if spec.reencode {
+        if container.audio_only {
+            args.push("-vn".into());
+            append_reencode_audio(args, container.id, &spec.audio_bitrate);
+        } else {
+            append_reencode_video(args, container.id, spec.quality, spec.preset.trim());
+            append_reencode_audio(args, container.id, &spec.audio_bitrate);
+        }
+    } else {
+        args.extend(["-c".into(), "copy".into()]);
+    }
+}
+
+pub fn build_split_segment_args(spec: &SplitSpec, input: &str, pattern: &str, segment_time: &str, segment_seconds: f64) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-hide_banner".into(),
+        "-nostdin".into(),
+        if spec.overwrite { "-y".into() } else { "-n".into() },
+        "-loglevel".into(),
+        "info".into(),
+        "-i".into(),
+        input.to_string(),
+    ];
+    append_split_codec_args(&mut args, spec);
+    if spec.reencode && !container_by_id(&spec.container).audio_only {
+        args.extend(["-force_key_frames".into(), format!("expr:gte(t,n_forced*{})", trim_number(segment_seconds, 3))]);
+    }
+    args.extend(tokenize(&spec.extra_args));
+    args.extend([
+        "-f".into(),
+        "segment".into(),
+        "-segment_time".into(),
+        segment_time.to_string(),
+        "-reset_timestamps".into(),
+        "1".into(),
+        "-segment_start_number".into(),
+        "1".into(),
+        pattern.to_string(),
+    ]);
+    args
+}
+
+pub fn build_split_range_args(spec: &SplitSpec, input: &str, start: f64, end: Option<f64>, output: &str) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-hide_banner".into(),
+        "-nostdin".into(),
+        if spec.overwrite { "-y".into() } else { "-n".into() },
+        "-loglevel".into(),
+        "info".into(),
+        "-ss".into(),
+        trim_number(start, 3),
+        "-i".into(),
+        input.to_string(),
+    ];
+    if let Some(end_value) = end {
+        args.extend(["-t".into(), trim_number((end_value - start).max(0.0), 3)]);
+    }
+    append_split_codec_args(&mut args, spec);
+    args.extend(tokenize(&spec.extra_args));
+    args.push(output.to_string());
+    args
+}
+
+pub fn validate_split(spec: &SplitSpec) -> ValidationResult {
+    let mut errors = Vec::new();
+    let mut warnings = Vec::new();
+    let container = container_by_id(&spec.container);
+    if spec.input.trim().is_empty() { errors.push("Choose a source file or enter its path.".into()); }
+    if spec.output_dir.trim().is_empty() { errors.push("Choose an output folder.".into()); }
+    if spec.output_name.trim().is_empty() { errors.push("Name the output files.".into()); }
+    if container.gif {
+        errors.push("GIF is not supported for splitting. Pick a video or audio container.".into());
+    }
+    match spec.mode {
+        SplitMode::Segments => {
+            match parse_time_to_seconds(&spec.segment_seconds) {
+                Some(v) if v > 0.0 => {}
+                _ => errors.push("Segment length must be a positive time such as 60 or 01:30.".into()),
+            }
+        }
+        SplitMode::Ranges => {
+            if let Err(message) = parse_split_ranges(&spec.ranges) {
+                errors.push(message);
+            }
+        }
+    }
+    if spec.reencode {
+        if !container.audio_only {
+            let max_quality = if container.id == "webm" { 63 } else { 51 };
+            if !(0..=max_quality).contains(&spec.quality) {
+                errors.push(format!("Quality must be between 0 and {max_quality}."));
+            }
+            if container.id != "webm" && !X264_PRESETS.contains(&spec.preset.trim()) {
+                errors.push(format!("Pick a valid preset: {}.", X264_PRESETS.join(", ")));
+            }
+        }
+        if !spec.audio_bitrate.trim().is_empty() && !valid_bitrate(&spec.audio_bitrate) {
+            errors.push("Audio bitrate must look like 128k or 192k.".into());
+        }
+    } else {
+        warnings.push("Stream copy cuts at the nearest keyframe, so segment lengths and range edges can be slightly off. Turn on Re-encode for exact cuts.".into());
+    }
+    ValidationResult { errors, warnings }
+}
+
 #[derive(Default, Clone, Debug)]
 pub struct ValidationResult {
     pub errors: Vec<String>,
@@ -1039,6 +1288,91 @@ mod tests {
         assert!(r.errors.iter().any(|e| e.contains("spaces")));
         assert!(r.errors.iter().any(|e| e.contains("Playlist items")));
         assert!(r.warnings.iter().any(|e| e.contains("%(ext)s")));
+    }
+
+    #[test]
+    fn combine_copy_and_reencode_args() {
+        let mut spec = CombineSpec::default();
+        spec.output_dir = "out".into();
+        spec.inputs = vec!["a.mp4".into(), "b.mp4".into()];
+        let args = build_combine_args(&spec, "out/combined.concat.txt", "out/combined.mp4");
+        assert!(args.windows(2).any(|w| w == ["-f", "concat"]));
+        assert!(args.windows(2).any(|w| w == ["-safe", "0"]));
+        assert!(args.windows(2).any(|w| w == ["-i", "out/combined.concat.txt"]));
+        assert!(args.windows(2).any(|w| w == ["-c", "copy"]));
+        assert_eq!(args.last().unwrap(), "out/combined.mp4");
+        assert!(validate_combine(&spec).ok());
+
+        spec.mode = CombineMode::Reencode;
+        let args = build_combine_args(&spec, "list.txt", "out/combined.mp4");
+        assert!(args.windows(2).any(|w| w == ["-c:v", "libx264"]));
+        assert!(args.windows(2).any(|w| w == ["-c:a", "aac"]));
+        assert!(args.windows(2).any(|w| w == ["-movflags", "+faststart"]));
+        assert!(validate_combine(&spec).ok());
+
+        spec.inputs = vec!["a.mp4".into()];
+        assert!(validate_combine(&spec).errors.iter().any(|e| e.contains("two files")));
+
+        spec.inputs = vec!["a.mp3".into(), "b.mp3".into()];
+        spec.container = "mp3".into();
+        let args = build_combine_args(&spec, "list.txt", "out/combined.mp3");
+        assert!(args.windows(2).any(|w| w == ["-c:a", "libmp3lame"]));
+        assert!(args.contains(&"-vn".to_string()));
+        assert!(!args.contains(&"-movflags".to_string()));
+
+        spec.container = "webm".into();
+        let args = build_combine_args(&spec, "list.txt", "out/combined.webm");
+        assert!(args.windows(2).any(|w| w == ["-c:v", "libvpx-vp9"]));
+        assert!(args.windows(2).any(|w| w == ["-c:a", "libopus"]));
+        assert!(validate_combine(&spec).ok());
+
+        spec.container = "gif".into();
+        assert!(validate_combine(&spec).errors.iter().any(|e| e.contains("GIF")));
+    }
+
+    #[test]
+    fn split_ranges_parse_and_args_build() {
+        let ranges = parse_split_ranges("00:00-00:30\n00:30-end\n\n45-1:30").unwrap();
+        assert_eq!(ranges.len(), 3);
+        assert_eq!(ranges[0], SplitRange { start: 0.0, end: Some(30.0) });
+        assert_eq!(ranges[1], SplitRange { start: 30.0, end: None });
+        assert_eq!(ranges[2], SplitRange { start: 45.0, end: Some(90.0) });
+        assert!(parse_split_ranges("00:30-00:10").is_err());
+        assert!(parse_split_ranges("abc").is_err());
+        assert!(parse_split_ranges("   ").is_err());
+
+        let mut spec = SplitSpec::default();
+        spec.input = "in.mp4".into();
+        spec.output_dir = "out".into();
+        spec.segment_seconds = "01:00".into();
+        let args = build_split_segment_args(&spec, "in.mp4", "out/part-%02d.mp4", "01:00", 60.0);
+        assert!(args.windows(2).any(|w| w == ["-f", "segment"]));
+        assert!(args.windows(2).any(|w| w == ["-segment_time", "01:00"]));
+        assert!(args.windows(2).any(|w| w == ["-segment_start_number", "1"]));
+        assert_eq!(args.last().unwrap(), "out/part-%02d.mp4");
+        assert!(args.windows(2).any(|w| w == ["-c", "copy"]));
+        assert!(validate_split(&spec).ok());
+        assert!(!validate_split(&spec).warnings.is_empty());
+
+        spec.mode = SplitMode::Ranges;
+        spec.ranges = "0-10\n10-20".into();
+        spec.reencode = true;
+        let args = build_split_range_args(&spec, "in.mp4", 10.0, Some(20.0), "out/part-02.mp4");
+        assert!(args.windows(2).any(|w| w == ["-ss", "10"]));
+        assert!(args.windows(2).any(|w| w == ["-t", "10"]));
+        assert!(args.windows(2).any(|w| w == ["-c:v", "libx264"]));
+        assert_eq!(args.last().unwrap(), "out/part-02.mp4");
+        assert!(validate_split(&spec).ok());
+
+        let segment = build_split_segment_args(&spec, "in.mp4", "out/part-%02d.mp4", "60", 60.0);
+        assert!(segment.windows(2).any(|w| w == ["-force_key_frames", "expr:gte(t,n_forced*60)"]));
+
+        spec.ranges = "bad".into();
+        assert!(validate_split(&spec).errors.iter().any(|e| e.contains("dash")));
+        spec.ranges = "0-5".into();
+        spec.segment_seconds = "0".into();
+        spec.mode = SplitMode::Segments;
+        assert!(validate_split(&spec).errors.iter().any(|e| e.contains("Segment length")));
     }
 
     #[test]

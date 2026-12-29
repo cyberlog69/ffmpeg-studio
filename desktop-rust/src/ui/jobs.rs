@@ -36,11 +36,17 @@ impl Studio {
                     p,
                     ICON_HISTORY,
                     "No jobs yet",
-                    "Conversions and downloads appear here with live progress, the exact command, the full log and the file each one saved.",
-                    760.0,
+                    "Conversions, combinations, splits and downloads appear here with live progress, the exact command, the full log and every file each one saved.",
+                    820.0,
                     |ui| {
                         if secondary_button(ui, p, "Convert a file", Some(ICON_MOVIE), true) {
                             self.select_tab(AppTab::Convert);
+                        }
+                        if secondary_button(ui, p, "Combine files", Some(ICON_CALL_MERGE), true) {
+                            self.select_tab(AppTab::Combine);
+                        }
+                        if secondary_button(ui, p, "Split a file", Some(ICON_CALL_SPLIT), true) {
+                            self.select_tab(AppTab::Split);
                         }
                         if secondary_button(ui, p, "Download media", Some(ICON_DOWNLOAD), true) {
                             self.select_tab(AppTab::Download);
@@ -138,11 +144,13 @@ impl Studio {
                             ));
                             ui.add_space(2.0);
                             status_pill(ui, p, job.status.label(), pill_bg, pill_fg);
-                            if job.kind == JobKind::YtDlp {
-                                ui.label(icon_text(ICON_DOWNLOAD, 17.0, p.on_surface_variant));
-                            } else {
-                                ui.label(icon_text(ICON_MOVIE, 17.0, p.on_surface_variant));
-                            }
+                            let kind_icon = match job.kind {
+                                JobKind::YtDlp => ICON_DOWNLOAD,
+                                JobKind::Ffmpeg => ICON_MOVIE,
+                                JobKind::Combine => ICON_CALL_MERGE,
+                                JobKind::Split => ICON_CALL_SPLIT,
+                            };
+                            ui.label(icon_text(kind_icon, 17.0, p.on_surface_variant));
                         });
                     })
                     .response;
@@ -214,7 +222,7 @@ impl Studio {
                         hint(
                             ui,
                             p,
-                            "The job finished, but the saved file name was not in the tool output. Check the log below to see where it went.",
+                            "The job finished, but no saved file was reported. Check the log below to see where the output went.",
                         );
                     }
                     for path in &job.output_paths {

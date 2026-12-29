@@ -48,6 +48,8 @@ pub const ICON_COOKIE: &str = "\u{eaac}";
 pub const ICON_RADIO_UNCHECKED: &str = "\u{e836}";
 pub const ICON_FOLDER: &str = "\u{e2c7}";
 pub const ICON_MOVIE_FILTER: &str = "\u{e43a}";
+pub const ICON_CALL_MERGE: &str = "\u{e0b3}";
+pub const ICON_CALL_SPLIT: &str = "\u{e0b4}";
 
 #[derive(Clone, Copy)]
 pub struct Palette {

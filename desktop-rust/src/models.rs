@@ -470,6 +470,85 @@ impl Default for YtDlpSpec {
     }
 }
 
+simple_enum!(CombineMode { Copy => "Copy streams", Reencode => "Re-encode" });
+simple_enum!(SplitMode { Segments => "Fixed length segments", Ranges => "Custom ranges" });
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct CombineSpec {
+    pub inputs: Vec<String>,
+    pub output_dir: String,
+    pub output_name: String,
+    pub overwrite: bool,
+    pub container: String,
+    pub mode: CombineMode,
+    pub quality: i32,
+    pub preset: String,
+    pub audio_bitrate: String,
+    pub extra_args: String,
+}
+
+impl Default for CombineSpec {
+    fn default() -> Self {
+        Self {
+            inputs: Vec::new(),
+            output_dir: String::new(),
+            output_name: "combined".into(),
+            overwrite: true,
+            container: "mp4".into(),
+            mode: CombineMode::Copy,
+            quality: 23,
+            preset: "medium".into(),
+            audio_bitrate: "192k".into(),
+            extra_args: String::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct SplitSpec {
+    pub input: String,
+    pub output_dir: String,
+    pub output_name: String,
+    pub overwrite: bool,
+    pub mode: SplitMode,
+    pub segment_seconds: String,
+    pub ranges: String,
+    pub container: String,
+    pub reencode: bool,
+    pub quality: i32,
+    pub preset: String,
+    pub audio_bitrate: String,
+    pub extra_args: String,
+}
+
+impl Default for SplitSpec {
+    fn default() -> Self {
+        Self {
+            input: String::new(),
+            output_dir: String::new(),
+            output_name: "part".into(),
+            overwrite: true,
+            mode: SplitMode::Segments,
+            segment_seconds: "60".into(),
+            ranges: String::new(),
+            container: "mp4".into(),
+            reencode: false,
+            quality: 23,
+            preset: "medium".into(),
+            audio_bitrate: "192k".into(),
+            extra_args: String::new(),
+        }
+    }
+}
+
+/// Containers offered for Combine and Split. Animated GIF is left out because the
+/// concat demuxer and the segment muxer do not produce useful GIF output.
+pub fn combine_split_containers() -> Vec<ContainerInfo> {
+    CONTAINERS.iter().copied().filter(|c| !c.gif).collect()
+}
+
 pub const MERGE_CONTAINERS: [(&str, &str); 4] = [("mp4", "MP4"), ("mkv", "MKV"), ("webm", "WebM"), ("auto", "Let yt-dlp choose")];
 pub const YT_AUDIO_FORMATS: [(&str, &str); 7] = [
     ("mp3", "MP3"), ("m4a", "M4A (AAC)"), ("opus", "Opus"), ("flac", "FLAC"), ("wav", "WAV"),

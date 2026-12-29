@@ -14,17 +14,7 @@ import com.praveen.ffmpegstudio.core.OutputTarget
 import com.praveen.ffmpegstudio.core.PickedFile
 import com.praveen.ffmpegstudio.core.ToolInfo
 import com.praveen.ffmpegstudio.core.ToolStatus
-import com.praveen.ffmpegstudio.core.VideoFormatInfo
-import com.praveen.ffmpegstudio.core.VideoInfo
-import com.praveen.ffmpegstudio.core.YtDlpOutputTracker
-import com.praveen.ffmpegstudio.core.YtDlpProgressParser
-import com.praveen.ffmpegstudio.core.formatBytes
-import com.praveen.ffmpegstudio.core.trimNumber
 import com.yausername.ffmpeg.FFmpeg
-import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLRequest
-import com.yausername.youtubedl_android.mapper.VideoFormat
-import com.yausername.youtubedl_android.mapper.VideoInfo as MapperVideoInfo
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -34,7 +24,6 @@ class AndroidEngine(context: Context) : Engine {
     private val appContext: Context = context.applicationContext
     override val platformName: String = "Android"
     override val supportsDynamicColor: Boolean = true
-    override val supportsBrowserCookies: Boolean = false
     override val supportsDirectoryPicker: Boolean = false
     override val supportsToolInstall: Boolean = false
     override val defaultOutputLabel: String = "App storage"
@@ -75,10 +64,34 @@ class AndroidEngine(context: Context) : Engine {
         return OutputTarget(displayPath = displayNameFor(file), actualPath = file)
     }
 
-    override fun newYtDlpTarget(outputDir: String): OutputTarget {
-        val dir = File(resolvePath(outputDir).ifBlank { defaultOutputDir() })
-        dir.mkdirs()
-        return OutputTarget(displayPath = displayNameFor(dir.absolutePath), actualPath = dir.absolutePath)
+    override fun writeTextFile(actualPath: String, content: String) {
+        try {
+            val file = File(actualPath)
+            file.parentFile?.mkdirs()
+            file.writeText(content)
+        } catch (t: Throwable) {
+            throw EngineException("Could not write ${displayNameFor(actualPath)}: ${t.message ?: t.javaClass.simpleName}", t)
+        }
+    }
+
+    override fun deleteFile(actualPath: String) {
+        runCatching { File(actualPath).delete() }
+    }
+
+    override fun listOutputs(dir: String, prefix: String, extension: String): List<String> {
+        val folder = File(resolvePath(dir).ifBlank { defaultOutputDir() })
+        val files = folder.listFiles() ?: return emptyList()
+        return files
+            .filter { it.isFile }
+            .map { it.name }
+            .filter { name ->
+                name.startsWith(prefix) &&
+                    name.endsWith(extension) &&
+                    name.length > prefix.length + extension.length &&
+                    name.substring(prefix.length, name.length - extension.length).all { it.isDigit() }
+            }
+            .map { File(folder, it).absolutePath }
+            .sorted()
     }
 
     /** Copies a document picked through the system picker into app cache so FFmpeg can read a real path. */
@@ -121,11 +134,6 @@ class AndroidEngine(context: Context) : Engine {
         FFmpeg.init(appContext)
     }
 
-    @Synchronized
-    private fun ensureYtDlp() {
-        YoutubeDL.getInstance().init(appContext)
-    }
-
     private fun applyBinaryEnvironment(builder: ProcessBuilder) {
         val existing = System.getenv("LD_LIBRARY_PATH").orEmpty()
         val libPath = listOf(ffmpegLibsDir().absolutePath, nativeDir().absolutePath, existing)
@@ -159,7 +167,6 @@ class AndroidEngine(context: Context) : Engine {
     override suspend fun inspectTools(): ToolStatus {
         var ffmpeg: ToolInfo? = null
         var ffprobe: ToolInfo? = null
-        var ytDlp: ToolInfo? = null
         val errors = mutableListOf<String>()
 
         val ffmpegInit = runCatching { ensureFfmpeg() }
@@ -179,18 +186,9 @@ class AndroidEngine(context: Context) : Engine {
             errors += "FFmpeg setup failed: ${ffmpegInit.exceptionOrNull()?.message ?: "unknown error"}"
         }
 
-        val ytInit = runCatching { ensureYtDlp() }
-        if (ytInit.isSuccess) {
-            val version = runCatching { YoutubeDL.getInstance().version(appContext) }.getOrNull()?.takeIf { it.isNotBlank() } ?: "bundled"
-            ytDlp = ToolInfo("Bundled yt-dlp", version)
-        } else {
-            errors += "yt-dlp setup failed: ${ytInit.exceptionOrNull()?.message ?: "unknown error"}"
-        }
-
         return ToolStatus(
             ffmpeg = ffmpeg,
             ffprobe = ffprobe,
-            ytDlp = ytDlp,
             loading = false,
             error = errors.takeIf { it.isNotEmpty() }?.joinToString(" "),
             canInstall = false,
@@ -199,10 +197,7 @@ class AndroidEngine(context: Context) : Engine {
     }
 
     override suspend fun installTools(onLine: (String) -> Unit): ToolStatus =
-        throw EngineException("FFmpeg and yt-dlp are bundled with the Android app and update with app releases.")
-
-    override suspend fun updateYtDlp(onLine: (String) -> Unit): ToolStatus =
-        throw EngineException("yt-dlp updates with app releases on Android.")
+        throw EngineException("FFmpeg is bundled with the Android app and updates with app releases.")
 
     // ------------------------------------------------------------ inspection
 
@@ -226,59 +221,6 @@ class AndroidEngine(context: Context) : Engine {
         } catch (t: Throwable) {
             null
         }
-    }
-
-    override suspend fun fetchInfo(url: String, jobId: String): VideoInfo {
-        ensureYtDlp()
-        val request = YoutubeDLRequest(url)
-        request.addOption("--skip-download")
-        request.addOption("--no-playlist")
-        val info = try {
-            YoutubeDL.getInstance().getInfo(request)
-        } catch (t: Throwable) {
-            val message = t.message?.takeIf { it.isNotBlank() }
-            val lines = message?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toList().orEmpty()
-            val important = lines.firstOrNull { it.contains("ERROR", ignoreCase = true) } ?: lines.lastOrNull()
-            throw EngineException((important ?: "yt-dlp could not read this link.").take(700), t)
-        }
-        return info.toCommon()
-    }
-
-    private fun MapperVideoInfo.toCommon(): VideoInfo {
-        val mapped = formats.orEmpty().mapNotNull { format -> format.toCommon() }
-        val sorted = mapped.sortedWith(
-            compareBy<VideoFormatInfo> { if (it.hasVideo) 0 else 1 }
-                .thenByDescending { it.height ?: 0 }
-                .thenByDescending { it.fps ?: 0.0 }
-                .thenByDescending { it.filesize ?: 0L }
-        )
-        return VideoInfo(
-            id = id.orEmpty(),
-            title = fulltitle?.takeIf { it.isNotBlank() } ?: title?.takeIf { it.isNotBlank() } ?: "Untitled media",
-            uploader = uploader?.takeIf { it.isNotBlank() },
-            durationSeconds = duration.takeIf { it > 0 }?.toDouble(),
-            thumbnailUrl = thumbnail,
-            webpageUrl = webpageUrl,
-            extractor = extractorKey?.takeIf { it.isNotBlank() } ?: extractor,
-            formats = sorted,
-        )
-    }
-
-    private fun VideoFormat.toCommon(): VideoFormatInfo? {
-        val formatId = formatId?.takeIf { it.isNotBlank() } ?: return null
-        return VideoFormatInfo(
-            id = formatId,
-            ext = ext.orEmpty(),
-            width = width.takeIf { it > 0 },
-            height = height.takeIf { it > 0 },
-            fps = fps.takeIf { it > 0 }?.toDouble(),
-            vcodec = vcodec,
-            acodec = acodec,
-            filesize = fileSize.takeIf { it > 0 } ?: fileSizeApproximate.takeIf { it > 0 },
-            note = formatNote,
-            tbr = tbr.takeIf { it > 0 }?.toDouble(),
-            protocol = null,
-        )
     }
 
     // ------------------------------------------------------------ execution
@@ -364,74 +306,10 @@ class AndroidEngine(context: Context) : Engine {
         }
     }
 
-    override suspend fun executeYtDlp(
-        jobId: String,
-        args: List<String>,
-        onLine: (String) -> Unit,
-        onProgress: (Float?, String) -> Unit,
-    ): EngineResult {
-        ensureYtDlp()
-        if (args.isEmpty()) return EngineResult(-1, error = "No yt-dlp arguments were supplied.")
-        val url = args.last()
-        val options = args.dropLast(1)
-        val request = YoutubeDLRequest(url)
-        request.addCommands(options)
-
-        val parser = YtDlpProgressParser()
-        val tracker = YtDlpOutputTracker()
-        val tail = ArrayDeque<String>()
-
-        return try {
-            val response = YoutubeDL.getInstance().execute(request, jobId) { percent, _, line ->
-                val clean = line.trim()
-                if (clean.isNotEmpty()) {
-                    onLine(clean)
-                    tracker.feed(clean)
-                    val update = parser.parse(clean)
-                    val fallbackProgress = if (percent > 0f) (percent / 100f).coerceIn(0f, 1f) else null
-                    when {
-                        update != null -> onProgress(update.progress ?: fallbackProgress, update.text)
-                        fallbackProgress != null -> onProgress(fallbackProgress, "${trimNumber(percent.toDouble(), 1)}%")
-                    }
-                }
-            }
-            if (response.exitCode == 0) {
-                val saved = tracker.paths().filter { File(it).isFile }
-                EngineResult(0, savedPaths = saved)
-            } else {
-                EngineResult(response.exitCode, error = readableError(response.err).ifBlank { "yt-dlp exited with code ${response.exitCode}." })
-            }
-        } catch (t: Throwable) {
-            if (cancelledJobs.remove(jobId)) {
-                EngineResult(-1, error = "Cancelled")
-            } else if (t.javaClass.simpleName.contains("Cancel", ignoreCase = true)) {
-                EngineResult(-1, error = "Cancelled")
-            } else {
-                val message = readableError(t.message)
-                if (message.isNotBlank()) {
-                    onLine(message)
-                    EngineResult(1, error = message)
-                } else {
-                    EngineResult(1, error = "yt-dlp failed: ${t.javaClass.simpleName}")
-                }
-            }
-        }
-    }
-
-    private fun readableError(text: String?): String {
-        val lines = text.orEmpty().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-        if (lines.isEmpty()) return ""
-        val error = lines.firstOrNull { it.contains("ERROR", ignoreCase = true) }
-        return (error ?: lines.takeLast(6).joinToString("\n")).take(900)
-    }
-
     override fun cancel(jobId: String): Boolean {
-        val direct = directProcesses[jobId]
-        if (direct != null) {
-            cancelledJobs.add(jobId)
-            direct.destroyForcibly()
-            return true
-        }
-        return runCatching { YoutubeDL.getInstance().destroyProcessById(jobId) }.getOrDefault(false)
+        val direct = directProcesses[jobId] ?: return false
+        cancelledJobs.add(jobId)
+        direct.destroyForcibly()
+        return true
     }
 }

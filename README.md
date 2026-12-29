@@ -1,20 +1,28 @@
 # FFmpeg Studio
 
-FFmpeg Studio is a local media workbench for converting files with FFmpeg and downloading media with yt-dlp. The Windows desktop app is native Rust built with egui and eframe. The Android app is Kotlin with Jetpack Compose Material 3. Both share the Workshop Paper design language and the same feature set.
+FFmpeg Studio is a local media workbench for converting, combining and splitting files with FFmpeg, plus downloading media with yt-dlp on Windows desktop. The Windows desktop app is native Rust built with egui and eframe. The Android app is Kotlin with Jetpack Compose Material 3. Both share the Workshop Paper design language and the same Convert, Combine, Split, Jobs and Settings screens; Download is Windows desktop only and Android has no yt-dlp code.
 
 Repository: https://github.com/cyberlog69/ffmpeg-studio
 
 ## Screenshots
 
-| Convert (dark) | Download (dark) |
+| Convert (dark) | Download, desktop only (dark) |
 | --- | --- |
 | ![Convert screen](docs/screenshots/rust-convert.png) | ![Download screen](docs/screenshots/rust-download.png) |
+
+| Combine (dark) | Split (dark) |
+| --- | --- |
+| ![Combine screen](docs/screenshots/rust-combine.png) | ![Split screen](docs/screenshots/rust-split.png) |
+
+| Finished combine job (dark) | Finished split job (dark) |
+| --- | --- |
+| ![Combine job](docs/screenshots/rust-combine-job.png) | ![Split job](docs/screenshots/rust-split-job.png) |
 
 | Jobs (dark) | Settings (light) |
 | --- | --- |
 | ![Jobs screen](docs/screenshots/rust-jobs.png) | ![Settings screen](docs/screenshots/rust-settings-light.png) |
 
-All four captures are live windows from the Rust desktop build on Windows.
+All captures are live windows from the Rust desktop build on Windows. The two job captures come from real Combine and Split runs started through the desktop UI.
 
 ## What it does
 
@@ -32,7 +40,7 @@ All four captures are live windows from the Rust desktop build on Windows.
 - Six presets: Web MP4, Compact 1080p H.265, GIF clip, MP3 audio, Remux to MKV, Archive MKV.
 - Live command preview of the exact FFmpeg command plus validation errors, warnings and blocking tool messages before running.
 
-### Download
+### Download (Windows desktop only)
 
 - Media link, `Fetch formats` through yt-dlp, title, uploader, extractor, duration and stream list.
 - Stream filters (all, video, audio only), explicit stream selection, hints when a stream needs an audio merge or is audio only.
@@ -44,9 +52,26 @@ All four captures are live windows from the Rust desktop build on Windows.
 - Extra yt-dlp arguments.
 - Live command preview and validation before running.
 
+### Combine (desktop and Android)
+
+- Add files through the native file picker on desktop, the file picker on Android, or by typing a path; reorder with arrows, remove one file or clear the list.
+- Two modes: `Copy streams` joins with the concat demuxer and `-c copy` with no re-encoding; `Re-encode` joins with libx264 and AAC for MP4 and MOV, libvpx-vp9 and libopus for WebM, and the matching audio codec for audio-only containers.
+- Container choices exclude GIF: MP4, MKV, MOV, WebM, AVI, MP3, M4A, FLAC, WAV, OGG and Opus.
+- Output folder, output name, overwrite toggle, quality, preset, audio bitrate and extra arguments for re-encode.
+- The concat list is written next to the output when the job starts and deleted when the job ends.
+- Live command preview, validation errors and warnings (for example mixed inputs in copy mode) before running.
+
+### Split (desktop and Android)
+
+- Source file picker or path entry, with ffprobe duration shown as a hint and used for progress when available.
+- Two modes: `Fixed length segments` uses the FFmpeg segment muxer with `-reset_timestamps 1` and numbering from 01; `Custom ranges` runs one FFmpeg job per range line (`start-end`, or a single `end` / blank side to run to the end) and writes `<prefix>-NN.<ext>`.
+- Stream copy by default, with a warning that cuts land on keyframes; optional Re-encode with quality, preset and audio bitrate for exact cuts, including forced keyframes at segment boundaries.
+- Output folder, output name prefix, container, overwrite toggle and extra arguments.
+- Live command preview, per-range command list and validation before running.
+
 ### Jobs
 
-- Background queue for conversions and downloads with live progress, start and finish times, cancel, remove from history and clear finished.
+- Background queue for conversions, downloads (desktop), combines and splits with live progress, start and finish times, cancel, remove from history and clear finished.
 - Each job keeps the exact command, the output log and the saved file path.
 - Saved file actions: copy path, show in folder, export a copy.
 - Empty state, running state, failure banner and cancelled state.
@@ -54,8 +79,7 @@ All four captures are live windows from the Rust desktop build on Windows.
 ### Settings
 
 - Appearance: follow system, light, dark; applies immediately and is remembered.
-- Output folder for conversions and downloads.
-- Tools: FFmpeg, ffprobe and yt-dlp status, versions and paths; Install or Repair tools and Update yt-dlp download from the official GitHub releases; Check again re-inspects.
+- Output folder shared by conversions, combines, splits and desktop downloads. Tools: on Windows desktop, FFmpeg, ffprobe and yt-dlp status, versions and paths, Install or Repair tools and Update yt-dlp from the official GitHub releases, plus Check again. Android lists its bundled FFmpeg and ffprobe only.
 - Device summary for the current platform.
 
 ## Repository layout
@@ -66,11 +90,11 @@ desktop-rust/          Windows desktop app (Rust, egui/eframe, rfd)
   src/
     main.rs            eframe entry point and window setup
     app.rs             Studio state, settings persistence, events, job spawning
-    models.rs          Catalogs and specs for FFmpeg and yt-dlp options
+    models.rs          Catalogs and specs for FFmpeg, yt-dlp, Combine and Split options
     commands.rs        Command builders, validation, parsing, presets, tests
     engine.rs          Tool discovery, execution, progress, installation
     theme.rs           Workshop Paper palettes, fonts, icons, egui styling
-    ui/                Shell, Convert, Download, Jobs, Settings screens
+    ui/                Shell, Convert, Download, Combine, Split, Jobs, Settings screens
 composeApp/            Android app (Kotlin, Compose Material 3)
   src/commonMain       Shared models, command builder, controller and Compose UI
   src/androidMain      Android engine, platform actions, activity, resources
@@ -131,7 +155,7 @@ $env:RUSTFLAGS = "-C link-self-contained=no -L native=<compat-dir> -L native=<LL
 
 ### Desktop unit tests
 
-`cargo test` covers tokenizing, quoting, command building for FFmpeg and yt-dlp, format selector logic, validation, lookup JSON parsing, progress parsing, and size and clock formatting: 13 tests.
+`cargo test` covers tokenizing, quoting, command building for FFmpeg and yt-dlp, Combine copy and re-encode arguments, Split segment and range parsing and arguments, format selector logic, validation, lookup JSON parsing, progress parsing, and size and clock formatting: 15 tests.
 
 ## Build the Android app
 
@@ -155,7 +179,7 @@ Debug APKs are written to `composeApp/build/outputs/apk/debug/`:
 - `composeApp-x86_64-debug.apk`
 - `composeApp-universal-debug.apk`
 
-Unit tests live in `composeApp/src/commonTest`: `CommandBuilderTest` (18 tests) and `AppControllerTest` (12 tests).
+Unit tests live in `composeApp/src/commonTest`: `CommandBuilderTest` (18 tests, including Combine and Split builders and validators) and `AppControllerTest` (14 tests, including Combine list write and cleanup and Split segment and range jobs), 32 total.
 
 ### Reusable Gradle build cache
 
@@ -182,7 +206,7 @@ The script copies the init script to `%USERPROFILE%\.gradle\init.d\reusable-cach
 
 For repeatable screenshots, the desktop app reads two optional environment variables at startup:
 
-- `FFMPEG_STUDIO_START_TAB`: `convert`, `download`, `jobs` or `settings`.
+- `FFMPEG_STUDIO_START_TAB`: `convert`, `download`, `combine`, `split`, `jobs` or `settings`.
 - `FFMPEG_STUDIO_THEME`: `light`, `dark` or `system`.
 
 They only set the initial screen and theme. Normal users never need them.
@@ -193,21 +217,25 @@ Recorded on December 29, 2026 on Windows with the toolchain above.
 
 | Check | Result |
 | --- | --- |
-| Rust check and build | `cargo check` and `cargo build` succeeded for the debug profile; release profile built successfully earlier |
-| Rust unit tests | 13 passed, 0 failed |
+| Rust check and build | `cargo test` and `cargo build --release` succeeded |
+| Rust unit tests | 15 passed, 0 failed |
 | Live conversion through the Rust UI | Input 3 second test clip, Convert file pressed, job finished, `rust-ui-test.mp4` saved with duration 3.000000 seconds and 357187 bytes |
-| Live windows captured | `rust-convert.png`, `rust-download.png`, `rust-jobs.png`, `rust-settings-light.png` |
-| Android build | `:composeApp:assembleDebug` successful, four debug APKs produced |
-| Android unit tests | 30 passed, 0 failed (18 command builder, 12 controller) |
+| Live Combine through the Rust UI | Combine now pressed on two seeded inputs, job finished, `combined.mp4` saved with duration 3.523242 seconds and 122427 bytes, concat list written during the job and removed after it |
+| Live Split through the Rust UI | Split now pressed on a 3 second clip with 1 second segments, job finished, `part-01.mp4` (1.523220 seconds, 90078 bytes) and `part-02.mp4` (1.500000 seconds, 106287 bytes) saved |
+| FFmpeg CLI cross-checks | Copy concat, mixed-source re-encode concat, segment split, and range copy and re-encode split all produced the expected durations with `tools/bin/ffmpeg.exe` |
+| Live windows captured | `rust-convert.png`, `rust-download.png`, `rust-combine.png`, `rust-split.png`, `rust-combine-job.png`, `rust-split-job.png`, `rust-jobs.png`, `rust-settings-light.png` |
+| Android build | `:composeApp:assembleDebug` successful, four debug APKs produced (92.5 to 163.4 MB) after removing the yt-dlp library |
+| Android unit tests | 32 passed, 0 failed (18 command builder, 14 controller) |
 | Reusable Gradle cache | Init script installed, clean compile served `FROM-CACHE` in 15 seconds |
 | Desktop tool inspection | FFmpeg 9.1, ffprobe 9.1 and yt-dlp detected and shown as Ready in Settings |
+| Android source audit | No yt-dlp, Download tab, cookie or Download UI references remain in `composeApp/src`; only the FFmpeg artifact folder name from the bundled FFmpeg library is kept |
 
 ## Known limits
 
 - The Rust desktop app is built and verified on Windows. Other desktop operating systems are not tested.
 - The desktop app calls a child `curl` and Windows `tar.exe` or PowerShell archive extraction when installing or updating tools.
-- Android downloads use the bundled youtubedl-android library and its FFmpeg build; browser cookies and in-app tool installation are Windows desktop features. The Android UI hides or explains those options from the engine capabilities.
-- The Android APKs are large because every ABI carries FFmpeg and Python based yt-dlp binaries.
+- Android has no Download tab and does not bundle or call yt-dlp; browser cookies and in-app tool installation are Windows desktop features. Android uses the bundled FFmpeg and ffprobe binaries for Convert, Combine and Split.
+- The Android APKs are still large because every ABI carries the bundled FFmpeg binaries.
 
 ## Security
 

@@ -147,67 +147,106 @@ class CommandBuilderTest {
     }
 
     @Test
-    fun ytDlpBuildsComprehensiveCommand() {
-        val spec = YtDlpSpec(
-            url = "https://example.com/watch?v=abc",
-            mode = DownloadMode.VIDEO_AUDIO,
-            quality = "1080",
-            mergeContainer = "mp4",
-            outputDir = "C:/out",
-            outputTemplate = "%(title).80B [%(id)s].%(ext)s",
-            playlist = true,
-            playlistItems = "1-3,7",
-            subtitles = true,
-            autoSubtitles = true,
-            subtitleLangs = "en,de",
-            embedSubtitles = true,
-            embedThumbnail = true,
-            embedMetadata = true,
-            writeThumbnail = true,
-            writeDescription = true,
-            writeInfoJson = true,
-            restrictFilenames = true,
-            concurrentFragments = 8,
-            retries = 7,
-            rateLimit = "2M",
-            cookiesFromBrowser = "firefox",
-            cookiesFile = "C:/cookies.txt",
-            extraArgs = "--no-mtime --sleep-requests 1.5",
+    fun combineCopyUsesConcatDemuxerAndCopy() {
+        val spec = CombineSpec(
+            inputs = listOf("a.mp4", "b.mp4"),
+            outputDir = "out",
+            outputName = "Full: Movie",
+            container = "mp4",
+            mode = CombineMode.COPY,
         )
-        val args = YtDlpCommands.buildArgs(spec)
-        assertEquals(spec.url, args.last())
-        assertSequence(args, listOf("--yes-playlist", "--playlist-items", "1-3,7"))
-        assertSequence(args, listOf("-f", "bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]/bestvideo[ext=mp4][height<=1080]+bestaudio/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"))
-        assertSequence(args, listOf("--merge-output-format", "mp4"))
-        assertSequence(args, listOf("-P", "C:/out", "-o", "%(title).80B [%(id)s].%(ext)s"))
-        assertSequence(args, listOf("--write-subs", "--write-auto-subs", "--sub-langs", "en,de", "--embed-subs"))
-        assertTrue(args.containsAll(listOf("--embed-thumbnail", "--embed-metadata", "--write-thumbnail", "--write-description", "--write-info-json", "--restrict-filenames")))
-        assertSequence(args, listOf("--concurrent-fragments", "8"))
-        assertSequence(args, listOf("--retries", "7", "--fragment-retries", "7"))
-        assertSequence(args, listOf("--limit-rate", "2M"))
-        assertSequence(args, listOf("--cookies-from-browser", "firefox", "--cookies", "C:/cookies.txt"))
-        assertSequence(args, listOf("--no-mtime", "--sleep-requests", "1.5"))
+        val listPath = CombineCommands.listPath(spec, "out")
+        val output = CombineCommands.outputPath(spec, "out")
+        assertEquals("out/Full_ Movie.concat.txt", listPath)
+        assertEquals("out/Full_ Movie.mp4", output)
+        val args = CombineCommands.buildArgs(spec, listPath, output)
+        assertEquals(output, args.last())
+        assertSequence(args, listOf("-f", "concat", "-safe", "0", "-i", listPath))
+        assertSequence(args, listOf("-c", "copy"))
+        assertFalse(args.contains("-movflags"))
+        val content = CombineCommands.concatListContent(spec.inputs)
+        assertEquals("file 'a.mp4'\nfile 'b.mp4'\n", content)
+        val quoted = CombineCommands.concatListContent(listOf("it's.mp4"))
+        assertEquals("file 'it'\\''s.mp4'\n", quoted)
+        val validation = Validation.validateCombine(spec)
+        assertTrue(validation.ok)
+        assertTrue(validation.warnings.isNotEmpty())
     }
 
     @Test
-    fun ytDlpAudioOnlyExtractsConfiguredFormat() {
-        val spec = YtDlpSpec(url = "https://example.com/v", mode = DownloadMode.AUDIO_ONLY, audioFormat = "mp3", audioQuality = 2, outputDir = "/tmp/out", outputTemplate = "%(title)s.%(ext)s")
-        val args = YtDlpCommands.buildArgs(spec)
-        assertSequence(args, listOf("-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "2"))
-        assertFalse(args.contains("--merge-output-format"))
-        assertFalse(args.contains("--write-subs"))
+    fun combineReencodePicksCodecsPerContainer() {
+        val base = CombineSpec(inputs = listOf("a.mp4", "b.mp4"), outputDir = "out", mode = CombineMode.REENCODE, quality = 23, preset = "medium", audioBitrate = "192k")
+        val mp4 = CombineCommands.buildArgs(base, "out/l.txt", "out/c.mp4")
+        assertSequence(mp4, listOf("-c:v", "libx264", "-preset", "medium", "-crf", "23"))
+        assertSequence(mp4, listOf("-c:a", "aac", "-b:a", "192k"))
+        assertSequence(mp4, listOf("-movflags", "+faststart"))
+        val webm = CombineCommands.buildArgs(base.copy(container = "webm"), "out/l.txt", "out/c.webm")
+        assertSequence(webm, listOf("-c:v", "libvpx-vp9", "-crf", "23", "-b:v", "0"))
+        assertSequence(webm, listOf("-c:a", "libopus"))
+        assertFalse(webm.contains("-movflags"))
+        val mp3 = CombineCommands.buildArgs(base.copy(container = "mp3"), "out/l.txt", "out/c.mp3")
+        assertSequence(mp3, listOf("-vn"))
+        assertSequence(mp3, listOf("-c:a", "libmp3lame", "-b:a", "192k"))
+        assertFalse(mp3.contains("-c:v"))
+        val flac = CombineCommands.buildArgs(base.copy(container = "flac", audioBitrate = "192k"), "out/l.txt", "out/c.flac")
+        assertSequence(flac, listOf("-c:a", "flac"))
+        assertFalse(flac.contains("-b:a"))
+        assertFalse(Validation.validateCombine(base.copy(inputs = listOf("a.mp4"))).ok)
+        assertFalse(Validation.validateCombine(base.copy(container = "gif")).ok)
+        assertFalse(Validation.validateCombine(base.copy(preset = "turbo")).ok)
+        assertFalse(Validation.validateCombine(base.copy(audioBitrate = "fast")).ok)
+        assertTrue(Validation.validateCombine(base).ok)
     }
 
     @Test
-    fun ytDlpSelectedFormatAddsAudioTrackOnlyWhenNeeded() {
-        val base = YtDlpSpec(url = "https://example.com/v", outputDir = "/tmp/out", formatId = "137", formatHasVideo = true, formatNeedsAudio = true)
-        val withAudio = YtDlpCommands.buildArgs(base)
-        assertSequence(withAudio, listOf("-f", "137+bestaudio/137/best"))
-        val muxed = YtDlpCommands.buildArgs(base.copy(formatNeedsAudio = false))
-        assertSequence(muxed, listOf("-f", "137"))
-        val custom = YtDlpCommands.buildArgs(base.copy(customFormat = "best[height<=480]"))
-        assertSequence(custom, listOf("-f", "best[height<=480]"))
-        assertEquals("bestvideo[ext=webm][height<=720]+bestaudio[ext=webm]/bestvideo[ext=webm][height<=720]+bestaudio/bestvideo[height<=720]+bestaudio/best[height<=720]/best", YtDlpCommands.formatSelector(base.copy(formatId = "", quality = "720", mergeContainer = "webm")))
+    fun splitRangesParseStrictly() {
+        val ranges = SplitCommands.parseRanges("00:00-00:30\n00:30-end\n\n45-1:30")
+        assertEquals(3, ranges.size)
+        assertEquals(SplitCommands.Range(0.0, 30.0), ranges[0])
+        assertEquals(SplitCommands.Range(30.0, null), ranges[1])
+        assertEquals(SplitCommands.Range(45.0, 90.0), ranges[2])
+        assertFailsWith<EngineException> { SplitCommands.parseRanges("00:30-00:10") }
+        assertFailsWith<EngineException> { SplitCommands.parseRanges("abc") }
+        assertFailsWith<EngineException> { SplitCommands.parseRanges("   ") }
+        assertFailsWith<EngineException> { SplitCommands.parseRanges("0-5\n".repeat(60)) }
+    }
+
+    @Test
+    fun splitSegmentArgsUseSegmentMuxer() {
+        val spec = SplitSpec(input = "in.mp4", outputDir = "out", outputName = "part", container = "mp4", segmentSeconds = "01:00", mode = SplitMode.SEGMENTS, reencode = false)
+        val pattern = SplitCommands.segmentPattern(spec, "out")
+        assertEquals("out/part-%02d.mp4", pattern)
+        val args = SplitCommands.buildSegmentArgs(spec, "in.mp4", pattern, "01:00", 60.0)
+        assertEquals(pattern, args.last())
+        assertSequence(args, listOf("-f", "segment", "-segment_time", "01:00", "-reset_timestamps", "1", "-segment_start_number", "1"))
+        assertSequence(args, listOf("-c", "copy"))
+        assertFalse(args.contains("-force_key_frames"))
+        val reencoded = spec.copy(reencode = true, quality = 20, preset = "fast")
+        val args2 = SplitCommands.buildSegmentArgs(reencoded, "in.mp4", pattern, "60", 60.0)
+        assertSequence(args2, listOf("-force_key_frames", "expr:gte(t,n_forced*60)"))
+        assertSequence(args2, listOf("-c:v", "libx264", "-preset", "fast", "-crf", "20"))
+        val validation = Validation.validateSplit(spec)
+        assertTrue(validation.ok)
+        assertTrue(validation.warnings.isNotEmpty())
+    }
+
+    @Test
+    fun splitRangeArgsCutAndConvert() {
+        val spec = SplitSpec(input = "in.mp4", outputDir = "out", outputName = "cut", container = "mp4", mode = SplitMode.RANGES, ranges = "0-10\n10-end", reencode = true, quality = 20, preset = "fast")
+        assertEquals("cut-01.mp4", SplitCommands.rangeOutputName(spec, 0))
+        assertEquals("cut-02.mp4", SplitCommands.rangeOutputName(spec, 1))
+        val args = SplitCommands.buildRangeArgs(spec, "in.mp4", 10.0, 20.0, "out/cut-02.mp4")
+        assertEquals("out/cut-02.mp4", args.last())
+        assertSequence(args, listOf("-ss", "10"))
+        assertSequence(args, listOf("-t", "10"))
+        assertSequence(args, listOf("-c:v", "libx264"))
+        val openEnded = SplitCommands.buildRangeArgs(spec, "in.mp4", 10.0, null, "out/cut-02.mp4")
+        assertFalse(openEnded.contains("-t"))
+        val audioOnly = spec.copy(container = "mp3", reencode = true)
+        val audioArgs = SplitCommands.buildRangeArgs(audioOnly, "in.mp4", 0.0, 5.0, "out/cut-01.mp3")
+        assertSequence(audioArgs, listOf("-vn"))
+        assertFalse(Validation.validateSplit(spec.copy(segmentSeconds = "", ranges = "bad")).ok)
+        assertTrue(Validation.validateSplit(spec).ok)
     }
 
     @Test
@@ -276,62 +315,6 @@ class CommandBuilderTest {
         assertEquals("00:05 / 00:20 · 1.25x", update.text)
         assertNull(parser.parse("frame=  120 fps= 60 q=28.0 size=  256kB time=N/A bitrate=N/A speed=N/A"))
         assertNull(parser.parse("Input #0, mov,mp4,m4a,3gp,3g2,mj2"))
-    }
-
-    @Test
-    fun ytDlpProgressAndOutputTracking() {
-        val parser = YtDlpProgressParser()
-        val update = parser.parse("[download]  42.5% of 10.00MiB at 1.25MiB/s ETA 00:07")
-        assertNotNull(update)
-        assertEquals(0.425f, update.progress!!, 0.001f)
-        assertEquals("42.5% · 1.25 MiB/s · ETA 00:07", update.text)
-        val fragments = parser.parse("[download]  10.1% of ~ 4.00MiB at 2.00MiB/s ETA 00:12 (frag 3/20)")
-        assertEquals("Fragment 10.1%", fragments?.text)
-
-        val tracker = YtDlpOutputTracker()
-        tracker.feed("[download] Destination: C:\\Users\\me\\Videos\\clip.f137.mp4")
-        tracker.feed("[download] Destination: C:\\Users\\me\\Videos\\clip.f140.m4a")
-        tracker.feed("[Merger] Merging formats into \"C:\\Users\\me\\Videos\\clip.mp4\"")
-        assertEquals("C:\\Users\\me\\Videos\\clip.mp4", tracker.lastPath())
-        assertEquals(3, tracker.paths().size)
-        tracker.feed("[ExtractAudio] Destination: /storage/emulated/0/song.mp3")
-        assertEquals("/storage/emulated/0/song.mp3", tracker.lastPath())
-    }
-
-    @Test
-    fun ytDlpJsonParserMapsAndSortsFormats() {
-        val json = """
-            {
-              "id": "abc123",
-              "title": "Sample clip",
-              "uploader": "Channel",
-              "duration": 95.5,
-              "extractor_key": "Youtube",
-              "webpage_url": "https://example.com/watch?v=abc123",
-              "formats": [
-                {"format_id":"140","ext":"m4a","vcodec":"none","acodec":"mp4a.40.2","filesize":2500000,"abr":128},
-                {"format_id":"137","ext":"mp4","width":1920,"height":1080,"fps":30,"vcodec":"avc1.640028","acodec":"none","filesize":30000000,"format_note":"1080p"},
-                {"format_id":"18","ext":"mp4","width":640,"height":360,"fps":30,"vcodec":"avc1.42001E","acodec":"mp4a.40.2","filesize_approx":5000000},
-                {"format_id":"248","ext":"webm","width":1920,"height":1080,"fps":60,"vcodec":"vp9","acodec":"none"}
-              ]
-            }
-        """.trimIndent()
-        val info = YtDlpJsonParser.parse(json)
-        assertEquals("Sample clip", info.title)
-        assertEquals("Channel", info.uploader)
-        assertEquals(95.5, info.durationSeconds)
-        assertEquals("01:35", info.durationLabel)
-        assertEquals(listOf("248", "137", "18", "140"), info.formats.map { it.id })
-        val f248 = info.formats[0]
-        assertTrue(f248.hasVideo)
-        assertTrue(f248.needsAudio)
-        assertEquals("1080p · VP9 · .webm · 60 fps  [248]", f248.label)
-        val f18 = info.formats[2]
-        assertFalse(f18.needsAudio)
-        assertEquals("360p · H.264 + AAC · .mp4 · 30 fps · 4.7 MB  [18]", f18.label)
-        val f140 = info.formats[3]
-        assertFalse(f140.hasVideo)
-        assertEquals("Audio only · AAC · .m4a · 2.3 MB  [140]", f140.label)
     }
 
     @Test
