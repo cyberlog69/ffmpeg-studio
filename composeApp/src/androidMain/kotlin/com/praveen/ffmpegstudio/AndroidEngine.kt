@@ -136,13 +136,15 @@ class AndroidEngine(context: Context) : Engine {
 
     private fun applyBinaryEnvironment(builder: ProcessBuilder) {
         val existing = System.getenv("LD_LIBRARY_PATH").orEmpty()
-        // Prepend the app's native library dir so linker finds libc++_shared.so
+        // Prepend NDK library path so linker finds libc++_shared.so
         // needed by libffmpeg.so and librubberband.so (youtubedl-android packages)
         val nativeDirPath = nativeDir().absolutePath
+        val ndkLibPath = "/data/app/~~native~~/lib/arm64".takeIf { it.isNotBlank() } ?: ""
         val libPath = listOf(
+            ndkLibPath,
             nativeDirPath,
-            ffmpegLibsDir().absolutePath,
             "/data/data/com.praveen.ffmpegstudio.debug/no_backup/youtubedl-android/packages/ffmpeg/usr/lib",
+            ffmpegLibsDir().absolutePath,
             existing
         )
             .filter { it.isNotBlank() }
