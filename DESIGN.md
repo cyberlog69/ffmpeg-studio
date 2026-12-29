@@ -41,8 +41,11 @@ No all-caps tracking tricks. Log and command blocks are the only places where mo
 
 ## Layout and components
 
-- One shell for both platforms. A left navigation rail appears at 920 dp and wider; a bottom navigation bar appears below that. Windows desktop has six destinations: Convert, Download, Combine, Split, Jobs, Settings. Android has five: Convert, Combine, Split, Jobs, Settings, because yt-dlp Download is desktop-only.
-- Screens widen to a 920 dp reading column for Settings. Convert, Combine, Split and desktop Download become two-column workbenches at 960 dp and wider: options on the left, a command preview, validation and primary action on the right. On narrow windows the preview follows the options.
+- One shell for both platforms. A left navigation rail appears at 1080 px and wider (RAIL_BREAKPOINT); a bottom navigation bar appears below that on narrower windows. Windows desktop has six destinations: Convert, Download, Combine, Split, Jobs, Settings. Android has five: Convert, Combine, Split, Jobs, Settings, because yt-dlp Download is desktop-only.
+- Screens become two-column workbenches at 960 px and wider (TWO_PANE_BREAKPOINT): options on the left, a command preview, validation and primary action on the right. On narrow windows the preview follows the options.
+- The workbench content is clamped to a maximum width of 1560 px (WORKBENCH_MAX_WIDTH) and centered, with side padding that adapts (28 px wide, 16 px narrow).
+- On windows narrower than 440 px available width (STACK_FIELDS_BREAKPOINT), option fields stack vertically instead of side-by-side to prevent overlap.
+- The header shows the monogram "FS" on narrow windows; on wide windows the full title and theme button are shown.
 - Surfaces are 16 dp rounded cards with a 1 dp `outlineVariant` border and no shadow, except the command preview which sits one elevation higher through color, not shadow.
 - Inputs and dropdowns are 12 dp rounded. Pills are reserved for state chips, never for whole forms.
 - Each option group is a collapsible section. Collapsed sections keep a one-line summary of the active settings, so a glance down the column tells the whole recipe.

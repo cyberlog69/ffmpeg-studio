@@ -6,8 +6,8 @@ use crate::theme::*;
 use eframe::egui::{self, Label, ScrollArea, Ui};
 
 impl Studio {
-    pub fn combine_screen(&mut self, ui: &mut Ui, p: &Palette) {
-        let wide = ui.available_width() >= 960.0;
+    pub fn combine_screen(&mut self, ui: &mut Ui, p: &Palette, wide: bool) {
+        let wide = wide;
         if wide {
             two_pane(ui, p, "combine_left", "combine_right", |ui, right| {
                 if right {

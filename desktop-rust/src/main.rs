@@ -14,8 +14,9 @@ fn main() -> eframe::Result {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("FFmpeg Studio")
             .with_app_id("ffmpeg-studio")
-            .with_inner_size([1440.0, 900.0])
-            .with_min_inner_size([860.0, 620.0]),
+            .with_inner_size([1080.0, 660.0])
+            .with_min_inner_size([520.0, 400.0])
+            .with_maximized(true),
         ..Default::default()
     };
     eframe::run_native(

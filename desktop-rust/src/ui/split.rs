@@ -6,8 +6,8 @@ use crate::theme::*;
 use eframe::egui::Ui;
 
 impl Studio {
-    pub fn split_screen(&mut self, ui: &mut Ui, p: &Palette) {
-        let wide = ui.available_width() >= 960.0;
+    pub fn split_screen(&mut self, ui: &mut Ui, p: &Palette, wide: bool) {
+        let wide = wide;
         if wide {
             two_pane(ui, p, "split_left", "split_right", |ui, right| {
                 if right {

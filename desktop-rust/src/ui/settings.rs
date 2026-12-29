@@ -5,7 +5,7 @@ use crate::theme::*;
 use eframe::egui::{Align, Frame, Label, Layout, Margin, Stroke, Ui};
 
 impl Studio {
-    pub fn settings_screen(&mut self, ui: &mut Ui, p: &Palette) {
+    pub fn settings_screen(&mut self, ui: &mut Ui, p: &Palette, wide: bool) {
         single_scroll(ui, "settings_scroll", |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
             centered_ui(ui, 920.0, |ui| {

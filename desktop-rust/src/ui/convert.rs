@@ -6,8 +6,8 @@ use crate::theme::*;
 use eframe::egui::{self, Align, Frame, Layout, Margin, Ui};
 
 impl Studio {
-    pub fn convert_screen(&mut self, ui: &mut Ui, p: &Palette) {
-        let wide = ui.available_width() >= 960.0;
+    pub fn convert_screen(&mut self, ui: &mut Ui, p: &Palette, wide: bool) {
+        let wide = wide;
         if wide {
             two_pane(ui, p, "convert_left", "convert_right", |ui, right| {
                 if right {

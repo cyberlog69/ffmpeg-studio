@@ -16,6 +16,26 @@ pub const CHECK: &str = "\u{e5ca}";
 pub const CLOSE: &str = "\u{e5cd}";
 pub const COPY: &str = "\u{e14d}";
 
+pub const RAIL_BREAKPOINT: f32 = 1080.0;
+pub const TWO_PANE_BREAKPOINT: f32 = 960.0;
+pub const WORKBENCH_MAX_WIDTH: f32 = 1560.0;
+pub const STACK_FIELDS_BREAKPOINT: f32 = 440.0;
+
+pub fn two_pane_widths(avail_w: f32) -> (f32, f32) {
+    let usable = (avail_w - 20.0).max(0.0);
+    let left = (usable * 0.56).floor();
+    (left, usable - left)
+}
+
+pub fn centered_width(avail_w: f32, max_width: f32) -> (f32, f32) {
+    let target = avail_w.clamp(0.0, max_width);
+    (target, ((avail_w - target) * 0.5).max(0.0))
+}
+
+pub fn should_stack_fields(avail_w: f32) -> bool {
+    avail_w < STACK_FIELDS_BREAKPOINT
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BannerTone {
     Info,
@@ -38,7 +58,7 @@ impl Studio {
         let p = if dark { &DARK } else { &LIGHT };
         crate::theme::apply(ctx, p);
 
-        let wide = ctx.screen_rect().width() >= 920.0;
+        let wide = ctx.screen_rect().width() >= RAIL_BREAKPOINT;
         let pad: i8 = if wide { 28 } else { 16 };
 
         if wide {
@@ -99,6 +119,10 @@ impl Studio {
     }
 
     fn shell(&mut self, ui: &mut Ui, p: &Palette, wide: bool) {
+        centered_ui(ui, WORKBENCH_MAX_WIDTH, |ui| self.shell_content(ui, p, wide));
+    }
+
+    fn shell_content(&mut self, ui: &mut Ui, p: &Palette, wide: bool) {
         ui.add_space(if wide { 20.0 } else { 10.0 });
         self.header(ui, p, wide);
 
@@ -163,24 +187,26 @@ impl Studio {
 
         ui.add_space(if wide { 14.0 } else { 10.0 });
         match self.tab {
-            AppTab::Convert => self.convert_screen(ui, p),
-            AppTab::Download => self.download_screen(ui, p),
-            AppTab::Combine => self.combine_screen(ui, p),
-            AppTab::Split => self.split_screen(ui, p),
-            AppTab::Jobs => self.jobs_screen(ui, p),
-            AppTab::Settings => self.settings_screen(ui, p),
+            AppTab::Convert => self.convert_screen(ui, p, wide),
+            AppTab::Download => self.download_screen(ui, p, wide),
+            AppTab::Combine => self.combine_screen(ui, p, wide),
+            AppTab::Split => self.split_screen(ui, p, wide),
+            AppTab::Jobs => self.jobs_screen(ui, p, wide),
+            AppTab::Settings => self.settings_screen(ui, p, wide),
         }
     }
 
     fn header(&mut self, ui: &mut Ui, p: &Palette, wide: bool) {
         let running = self.running_jobs();
+        let avail = ui.available_width();
         ui.horizontal(|ui| {
             if !wide {
                 monogram(ui, p, 38.0);
                 ui.add_space(2.0);
             }
             let right_w = if running > 0 { 160.0 } else { 52.0 };
-            let left_w = (ui.available_width() - right_w - 12.0).max(180.0);
+            // Use min 180px for left area, but also ensure right_w + left_w + 12 doesn't exceed available
+            let left_w = (avail - right_w - 12.0).max(180.0).min(avail - right_w - 12.0);
             ui.allocate_ui_with_layout(egui::vec2(left_w, 0.0), Layout::top_down(Align::LEFT), |ui| {
                 if !wide {
                     ui.label(text("FFmpeg Studio", 12.5, SANS_BOLD, p.primary));
@@ -760,9 +786,13 @@ pub fn slider_i32(
 pub fn output_folder_row(studio: &mut Studio, ui: &mut Ui, p: &Palette) {
     let dir = studio.output_dir.clone();
     let is_default = dir == crate::engine::default_output_dir();
-    ui.horizontal(|ui| {
+    ui.horizontal_top(|ui| {
+        let avail = ui.available_width();
         ui.label(icon_text(ICON_FOLDER, 20.0, p.primary));
-        ui.vertical(|ui| {
+        let trailing_w = 96.0;
+        let text_w = (avail - 28.0 - trailing_w - 16.0).max(120.0);
+        ui.allocate_ui_with_layout(egui::vec2(text_w, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(text_w);
             ui.label(text("Output folder", 12.5, SANS_BOLD, p.on_surface_variant));
             let shown = if dir.trim().is_empty() { "Not set".to_string() } else { dir.clone() };
             ui.add(Label::new(text(shown, 14.0, SANS, p.on_surface)).wrap());
@@ -931,19 +961,32 @@ pub fn info_row(ui: &mut Ui, p: &Palette, label: &str, value: &str) {
 
 pub fn half_fields(ui: &mut Ui, mut add: impl FnMut(&mut Ui, bool)) {
     let avail = ui.available_width();
-    let w = ((avail - 8.0) * 0.5).max(80.0);
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.allocate_ui_with_layout(egui::vec2(w, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(w);
+    if should_stack_fields(avail) {
+        // Stack fields vertically on narrow screens
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.set_width(ui.available_width());
             add(ui, false);
-        });
-        ui.add_space(8.0);
-        ui.allocate_ui_with_layout(egui::vec2(w, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(w);
+            ui.add_space(8.0);
+            ui.set_width(ui.available_width());
             add(ui, true);
         });
-    });
+    } else {
+        // Side-by-side on wider screens
+        let w = ((avail - 8.0) * 0.5).max(80.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.allocate_ui_with_layout(egui::vec2(w, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(w);
+                add(ui, false);
+            });
+            ui.add_space(8.0);
+            ui.allocate_ui_with_layout(egui::vec2(w, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(w);
+                add(ui, true);
+            });
+        });
+    }
 }
 
 pub fn two_pane(
@@ -956,9 +999,7 @@ pub fn two_pane(
     let _ = p;
     let avail_w = ui.available_width();
     let avail_h = ui.available_height();
-    let gap = 20.0;
-    let left_w = ((avail_w - gap) * 0.60).floor();
-    let right_w = (avail_w - gap - left_w).max(120.0);
+    let (left_w, right_w) = two_pane_widths(avail_w);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.allocate_ui_with_layout(egui::vec2(left_w, avail_h), Layout::top_down(Align::Min), |ui| {
@@ -974,7 +1015,7 @@ pub fn two_pane(
                     });
                 });
         });
-        ui.add_space(gap);
+        ui.add_space(20.0);
         ui.allocate_ui_with_layout(egui::vec2(right_w, avail_h), Layout::top_down(Align::Min), |ui| {
             ScrollArea::vertical()
                 .id_salt(right_salt)

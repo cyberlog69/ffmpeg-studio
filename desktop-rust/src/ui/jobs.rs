@@ -27,7 +27,7 @@ fn job_meta(job: &Job) -> String {
 }
 
 impl Studio {
-    pub fn jobs_screen(&mut self, ui: &mut Ui, p: &Palette) {
+    pub fn jobs_screen(&mut self, ui: &mut Ui, p: &Palette, wide: bool) {
         let jobs = self.jobs.clone();
         if jobs.is_empty() {
             single_scroll(ui, "jobs_empty_scroll", |ui| {

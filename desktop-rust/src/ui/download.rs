@@ -6,8 +6,8 @@ use crate::theme::*;
 use eframe::egui::{self, Align, Frame, Label, Layout, Margin, ScrollArea, Sense, Stroke, Ui};
 
 impl Studio {
-    pub fn download_screen(&mut self, ui: &mut Ui, p: &Palette) {
-        let wide = ui.available_width() >= 960.0;
+    pub fn download_screen(&mut self, ui: &mut Ui, p: &Palette, wide: bool) {
+        let wide = wide;
         if wide {
             two_pane(ui, p, "download_left", "download_right", |ui, right| {
                 if right {
