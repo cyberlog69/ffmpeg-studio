@@ -13,7 +13,6 @@ beforeSettings {
         local {
             isEnabled = true
             directory = sharedCacheDir
-            removeUnusedEntriesAfterDays = 30
         }
     }
 }

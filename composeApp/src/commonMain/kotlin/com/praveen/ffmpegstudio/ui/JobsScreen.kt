@@ -26,8 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CallMerge
-import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.automirrored.rounded.CallMerge
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
@@ -96,12 +96,12 @@ fun JobsScreen(
                     SecondaryButton(
                         text = "Combine files",
                         onClick = { controller.selectTab(AppTab.COMBINE) },
-                        icon = Icons.Rounded.CallMerge,
+                        icon = Icons.AutoMirrored.Rounded.CallMerge,
                     )
                     SecondaryButton(
                         text = "Split a file",
                         onClick = { controller.selectTab(AppTab.SPLIT) },
-                        icon = Icons.Rounded.CallSplit,
+                        icon = Icons.AutoMirrored.Rounded.CallSplit,
                     )
                 },
             )

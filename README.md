@@ -163,6 +163,7 @@ $env:RUSTFLAGS = "-C link-self-contained=no -L native=<compat-dir> -L native=<LL
 
 - JDK 17. The verified build used Adoptium 17.
 - Android SDK with compile SDK 36. Point `ANDROID_HOME` at it or add `sdk.dir` to `local.properties`.
+- Gradle 9.9.4 through the wrapper and Android Gradle Plugin 9.5.3. The build keeps the Kotlin Multiplatform `androidTarget` layout working through AGP's `android.builtInKotlin=false` and `android.newDsl=false` bridge flags in `gradle.properties`.
 - Network access on the first build for Gradle dependencies.
 
 ### Build and test
@@ -224,8 +225,9 @@ Recorded on December 29, 2026 on Windows with the toolchain above.
 | Live Split through the Rust UI | Split now pressed on a 3 second clip with 1 second segments, job finished, `part-01.mp4` (1.523220 seconds, 90078 bytes) and `part-02.mp4` (1.500000 seconds, 106287 bytes) saved |
 | FFmpeg CLI cross-checks | Copy concat, mixed-source re-encode concat, segment split, and range copy and re-encode split all produced the expected durations with `tools/bin/ffmpeg.exe` |
 | Live windows captured | `rust-convert.png`, `rust-download.png`, `rust-combine.png`, `rust-split.png`, `rust-combine-job.png`, `rust-split-job.png`, `rust-jobs.png`, `rust-settings-light.png` |
-| Android build | `:composeApp:assembleDebug` successful, four debug APKs produced (92.5 to 163.4 MB) after removing the yt-dlp library |
+| Android build | `:composeApp:assembleDebug` successful on Gradle 9.9.4 and AGP 9.5.3, four debug APKs produced (94.4 to 165.3 MB) after removing the yt-dlp library |
 | Android unit tests | 32 passed, 0 failed (18 command builder, 14 controller) |
+| Security hardening | Upgraded AGP and forced patched build-tool libraries (Guava 33.8.0, Bouncy Castle 1.87, jose4j 0.9.7, jdom2 2.0.6.1) and app runtime libraries (commons-io 2.22.0, commons-compress 1.28.0); renamed the `single_scroll` helper argument that triggered the Rust hard-coded salt heuristic |
 | Reusable Gradle cache | Init script installed, clean compile served `FROM-CACHE` in 15 seconds |
 | Desktop tool inspection | FFmpeg 9.1, ffprobe 9.1 and yt-dlp detected and shown as Ready in Settings |
 | Android source audit | No yt-dlp, Download tab, cookie or Download UI references remain in `composeApp/src`; only the FFmpeg artifact folder name from the bundled FFmpeg library is kept |

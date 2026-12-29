@@ -24,8 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.CallMerge
-import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.automirrored.rounded.CallMerge
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.History
@@ -101,8 +101,8 @@ fun App(controller: AppController, actions: PlatformActions) {
 
 private fun tabIcon(tab: AppTab): ImageVector = when (tab) {
     AppTab.CONVERT -> Icons.Rounded.Movie
-    AppTab.COMBINE -> Icons.Rounded.CallMerge
-    AppTab.SPLIT -> Icons.Rounded.CallSplit
+    AppTab.COMBINE -> Icons.AutoMirrored.Rounded.CallMerge
+    AppTab.SPLIT -> Icons.AutoMirrored.Rounded.CallSplit
     AppTab.ACTIVITY -> Icons.Rounded.History
     AppTab.SETTINGS -> Icons.Rounded.Settings
 }

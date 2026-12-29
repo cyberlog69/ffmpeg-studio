@@ -1,5 +1,5 @@
 [versions]
-agp = "8.10.1"
+agp = "9.5.3"
 kotlin = "2.4.20"
 compose = "1.10.3"
 composeMaterial3 = "1.7.3"
@@ -11,6 +11,8 @@ androidxActivity = "1.10.1"
 androidxCore = "1.16.0"
 androidMaterial = "1.12.0"
 youtubedlAndroid = "0.18.1"
+commonsIo = "2.22.0"
+commonsCompress = "1.28.0"
 
 [libraries]
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose" }
@@ -30,6 +32,8 @@ androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx
 android-material = { module = "com.google.android.material:material", version.ref = "androidMaterial" }
 youtubedl-library = { module = "io.github.junkfood02.youtubedl-android:library", version.ref = "youtubedlAndroid" }
 youtubedl-ffmpeg = { module = "io.github.junkfood02.youtubedl-android:ffmpeg", version.ref = "youtubedlAndroid" }
+commons-io = { module = "commons-io:commons-io", version.ref = "commonsIo" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

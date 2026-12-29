@@ -40,6 +40,5 @@ buildCache {
     local {
         isEnabled = true
         directory = File(gradle.gradleUserHomeDir, "caches/reusable-build-cache")
-        removeUnusedEntriesAfterDays = 30
     }
 }

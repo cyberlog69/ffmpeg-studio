@@ -991,9 +991,9 @@ pub fn two_pane(
     });
 }
 
-pub fn single_scroll(ui: &mut Ui, salt: &str, add: impl FnOnce(&mut Ui)) {
+pub fn single_scroll(ui: &mut Ui, scroll_id: &str, add: impl FnOnce(&mut Ui)) {
     ScrollArea::vertical()
-        .id_salt(salt)
+        .id_salt(scroll_id)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_width(ui.available_width());

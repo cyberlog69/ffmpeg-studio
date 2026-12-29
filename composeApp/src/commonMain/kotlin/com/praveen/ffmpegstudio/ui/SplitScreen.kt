@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Movie
@@ -183,7 +183,7 @@ private fun SplitActionPanel(
         text = "Split now",
         onClick = { controller.startSplit() },
         enabled = validation.ok && ready,
-        icon = Icons.Rounded.CallSplit,
+        icon = Icons.AutoMirrored.Rounded.CallSplit,
         modifier = Modifier.fillMaxWidth().testTag("split.start"),
     )
     SectionHint("Splitting runs in the background. Progress, commands, log and every saved file appear under Jobs.")
@@ -212,7 +212,7 @@ private fun SplitSourceCard(
     val colors = MaterialTheme.colorScheme
     val inputText = if (actions.allowsManualPaths) spec.input else controller.engine.displayNameFor(spec.input).takeIf { spec.input.isNotBlank() }.orEmpty()
     StudioCard(Modifier.fillMaxWidth()) {
-        CardTitle(Icons.Rounded.CallSplit, "Source file")
+        CardTitle(Icons.AutoMirrored.Rounded.CallSplit, "Source file")
         StudioTextField(
             value = inputText,
             onValueChange = { if (actions.allowsManualPaths) controller.setSplitPath(it) },

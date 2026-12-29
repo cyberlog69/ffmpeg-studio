@@ -38,6 +38,9 @@ kotlin {
             implementation(libs.kotlinx.coroutines.android)
             // Bundled FFmpeg runner. The yt-dlp library itself is not used by this app.
             implementation(libs.youtubedl.ffmpeg)
+            // Override the old transitive copies pulled by youtubedl-android:common.
+            implementation(libs.commons.io)
+            implementation(libs.commons.compress)
         }
     }
 }

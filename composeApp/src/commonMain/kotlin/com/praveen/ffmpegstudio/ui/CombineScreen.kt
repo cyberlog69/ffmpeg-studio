@@ -16,7 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CallMerge
+import androidx.compose.material.icons.automirrored.rounded.CallMerge
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -163,7 +163,7 @@ private fun CombineActionPanel(
         text = "Combine now",
         onClick = { controller.startCombine() },
         enabled = validation.ok && ready,
-        icon = Icons.Rounded.CallMerge,
+        icon = Icons.AutoMirrored.Rounded.CallMerge,
         modifier = Modifier.fillMaxWidth().testTag("combine.start"),
     )
     SectionHint("Combining runs in the background. Progress, log and the saved file appear under Jobs.")
@@ -191,7 +191,7 @@ private fun CombineInputsCard(
     val spec = state.combineSpec
     val colors = MaterialTheme.colorScheme
     StudioCard(Modifier.fillMaxWidth()) {
-        CardTitle(Icons.Rounded.CallMerge, "Files to combine")
+        CardTitle(Icons.AutoMirrored.Rounded.CallMerge, "Files to combine")
         if (spec.inputs.isEmpty()) {
             SectionHint(
                 "No files yet. Add two or more. They are joined in the order shown, so put them in the order you want to watch or hear.",
