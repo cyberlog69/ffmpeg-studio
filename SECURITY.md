@@ -46,3 +46,7 @@ Out of scope:
 - Tools are downloaded only from official project release URLs configured in the app and setup script.
 - The desktop app runs binaries from `FFMPEG_STUDIO_TOOLS_DIR`, the repository `tools/bin`, next to the executable, `%LOCALAPPDATA%\FFmpegStudio\tools` or `PATH`, in that order. Keep those folders writable only by trusted users.
 - Downloads (desktop only), conversions, combines and splits run locally. No media or links are sent anywhere by the app itself.
+
+## Build Dependencies
+
+The Android build uses the current Gradle and Android Gradle Plugin releases. `build.gradle.kts` forces patched versions of transitive build-tool and tooling libraries (Guava, Bouncy Castle, jose4j, jdom2, commons-lang3, httpclient, commons-io and commons-compress) so dependency scans see a single patched version. `composeApp/build.gradle.kts` pins commons-io and commons-compress for the FFmpeg runtime dependency. Run `./gradlew :composeApp:dependencies` after changing library versions to confirm the patched versions are resolved.
