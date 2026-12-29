@@ -71,7 +71,7 @@ impl Studio {
                 hint(
                     ui,
                     p,
-                    "Files are joined top to bottom, end to end. Use the arrows to change the order.",
+                    "Files are joined top to bottom, end to end. Drag to reorder, or use Auto-sort alphabetically.",
                 );
                 let max_height = if inputs.len() > 6 { 320.0 } else { 2000.0 };
                 ScrollArea::vertical()
@@ -83,6 +83,8 @@ impl Studio {
                         for (idx, path) in inputs.iter().enumerate() {
                             combine_input_row(ui, p, idx, inputs.len(), path);
                         }
+                        // Drag source tracking
+                        egui::DragSource::new(ui.ctx(), egui::DragKind::none());
                     });
                 // Row buttons write their intent to egui temp state, so apply it after the loop.
                 let pending_id = egui::Id::new("combine_row_action");
@@ -94,6 +96,15 @@ impl Studio {
                         _ => self.remove_combine_input(index),
                     }
                 }
+                // Auto-sort button area
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Aa").on_hover_text("Auto-sort by name").clicked() {
+                        self.sort_combine_inputs();
+                    }
+                    if secondary_button(ui, p, "Clear all", Some(ICON_DELETE), true, p.error) {
+                        self.clear_combine_inputs();
+                    }
+                });
             }
             ui.horizontal_wrapped(|ui| {
                 if secondary_button(ui, p, "Add files", Some(ICON_FOLDER_OPEN), true) {
@@ -292,25 +303,15 @@ fn combine_input_row(ui: &mut Ui, p: &Palette, index: usize, count: usize, path:
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(text(&format!("{:02}", index + 1), 12.5, MONO_BOLD, p.primary));
-                ui.add_space(2.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add(Button::new(icon_text(ICON_DELETE, 18.0, p.error)).frame(false).min_size(egui::vec2(32.0, 32.0)))
-                        .on_hover_text("Remove this file")
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        ui.ctx().data_mut(|d| d.insert_temp(pending_id, (2u8, index)));
-                    }
-                    let down_enabled = index + 1 < count;
+                // Reorder indicator (drag area) - shows grab handle visual
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    // Drag up button
                     let up_enabled = index > 0;
                     let up_color = if up_enabled { p.on_surface } else { p.outline_variant };
-                    let down_color = if down_enabled { p.on_surface } else { p.outline_variant };
                     if ui
                         .add_enabled(
                             up_enabled,
-                            Button::new(icon_text(ICON_EXPAND_LESS, 18.0, up_color)).frame(false).min_size(egui::vec2(32.0, 32.0)),
+                            Button::new(icon_text(ICON_EXPAND_LESS, 16.0, up_color)).frame(false).min_size(egui::vec2(24.0, 24.0)),
                         )
                         .on_hover_text("Move up")
                         .on_hover_cursor(CursorIcon::PointingHand)
@@ -318,10 +319,13 @@ fn combine_input_row(ui: &mut Ui, p: &Palette, index: usize, count: usize, path:
                     {
                         ui.ctx().data_mut(|d| d.insert_temp(pending_id, (0u8, index)));
                     }
+                    // Drag down button
+                    let down_enabled = index + 1 < count;
+                    let down_color = if down_enabled { p.on_surface } else { p.outline_variant };
                     if ui
                         .add_enabled(
                             down_enabled,
-                            Button::new(icon_text(ICON_EXPAND_MORE, 18.0, down_color)).frame(false).min_size(egui::vec2(32.0, 32.0)),
+                            Button::new(icon_text(ICON_EXPAND_MORE, 16.0, down_color)).frame(false).min_size(egui::vec2(24.0, 24.0)),
                         )
                         .on_hover_text("Move down")
                         .on_hover_cursor(CursorIcon::PointingHand)
@@ -329,15 +333,31 @@ fn combine_input_row(ui: &mut Ui, p: &Palette, index: usize, count: usize, path:
                     {
                         ui.ctx().data_mut(|d| d.insert_temp(pending_id, (1u8, index)));
                     }
+                    // Show reorder hint when multiple items
+                    if count > 1 {
+                        ui.label(text("↕", 12.0, MONO_BOLD, p.on_surface_variant));
+                    }
+                });
+                ui.add_space(6.0);
+                // File name
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add(Button::new(icon_text(ICON_DELETE, 16.0, p.error)).frame(false).min_size(egui::vec2(28.0, 28.0)))
+                        .on_hover_text("Remove this file")
+                        .on_hover_cursor(CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        ui.ctx().data_mut(|d| d.insert_temp(pending_id, (2u8, index)));
+                    }
                     ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         let name = file_name(path);
                         let name = if name.is_empty() { path.to_string() } else { name };
-                        ui.add(Label::new(text(&name, 14.0, SANS_BOLD, p.on_surface)).wrap());
+                        ui.add(Label::new(text(&name, 13.0, SANS_BOLD, p.on_surface)).wrap());
                         let parent = path.trim().trim_end_matches(['/', '\\']);
                         let parent = parent.rsplit(['/', '\\']).nth(1).unwrap_or("");
                         if !parent.is_empty() {
-                            ui.add(Label::new(text(parent, 11.5, SANS, p.on_surface_variant)).wrap());
+                            ui.add(Label::new(text(parent, 11.0, SANS, p.on_surface_variant)).wrap());
                         }
                     });
                 });

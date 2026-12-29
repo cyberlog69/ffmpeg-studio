@@ -498,7 +498,19 @@ impl Studio {
         if added > 0 {
             self.dirty = true;
             self.sections.c_combine = true;
+            // Auto-sort after adding new files
+            self.sort_combine_inputs();
         }
+    }
+
+    /// Sort combine inputs alphabetically by filename, then re-index UI
+    pub fn sort_combine_inputs(&mut self) {
+        self.combine.inputs.sort_by(|a, b| {
+            let name_a = file_name(a).to_lowercase();
+            let name_b = file_name(b).to_lowercase();
+            name_a.cmp(&name_b)
+        });
+        self.dirty = true;
     }
 
     pub fn remove_combine_input(&mut self, index: usize) {
