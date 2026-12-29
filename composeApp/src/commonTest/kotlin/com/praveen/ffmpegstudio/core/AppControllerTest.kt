@@ -14,8 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class FakeEngine : Engine {
-    override val platformName: String = "Windows"
+private class FakeEngine(override val platformName: String = "Windows") : Engine {
     override val supportsDynamicColor: Boolean = false
     override val supportsDirectoryPicker: Boolean = true
     override val supportsToolInstall: Boolean = true
@@ -79,8 +78,8 @@ private class FakeEngine : Engine {
     }
 }
 
-private class Harness {
-    val engine = FakeEngine()
+private class Harness(platformName: String = "Windows") {
+    val engine = FakeEngine(platformName)
     val store = InMemoryKeyValueStore()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val controller = AppController(engine, store, scope)
@@ -91,8 +90,8 @@ private class Harness {
 }
 
 class AppControllerTest {
-    private fun readyHarness(): Harness {
-        val h = Harness()
+    private fun readyHarness(platformName: String = "Windows"): Harness {
+        val h = Harness(platformName)
         runBlocking {
             withTimeout(3000) { h.controller.state.first { !it.tools.loading } }
         }
@@ -409,6 +408,40 @@ class AppControllerTest {
             assertTrue(state.splitSpec.reencode)
         } finally {
             h.close()
+        }
+    }
+
+    @Test
+    fun videoCodecCatalogFiltersByPlatformAndKeepsHardwareContainerChoices() {
+        val desktop = readyHarness("Windows")
+        try {
+            val ids = desktop.controller.availableVideoCodecs().map { it.id }
+            assertTrue("h264_nvenc" in ids)
+            assertTrue("hevc_qsv" in ids)
+            assertTrue("av1_amf" in ids)
+            assertFalse(ids.any { it.endsWith("_mediacodec") })
+            desktop.controller.updateFfmpeg { it.copy(videoCodec = "av1_nvenc", preset = "p4") }
+            desktop.controller.setContainer("webm")
+            assertEquals("av1_nvenc", desktop.controller.state.value.ffmpegSpec.videoCodec)
+            desktop.controller.setContainer("mp4")
+            assertEquals("av1_nvenc", desktop.controller.state.value.ffmpegSpec.videoCodec)
+        } finally {
+            desktop.close()
+        }
+
+        val android = readyHarness("Android")
+        try {
+            val ids = android.controller.availableVideoCodecs().map { it.id }
+            assertTrue("h264_mediacodec" in ids)
+            assertTrue("vp9_mediacodec" in ids)
+            assertFalse(ids.any { it.endsWith("_nvenc") || it.endsWith("_qsv") || it.endsWith("_amf") })
+            android.controller.updateFfmpeg { it.copy(videoCodec = "vp9_mediacodec", videoBitrate = "4M") }
+            android.controller.setContainer("webm")
+            assertEquals("vp9_mediacodec", android.controller.state.value.ffmpegSpec.videoCodec)
+            android.controller.setContainer("mp4")
+            assertEquals("vp9_mediacodec", android.controller.state.value.ffmpegSpec.videoCodec)
+        } finally {
+            android.close()
         }
     }
 

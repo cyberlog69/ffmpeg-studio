@@ -195,9 +195,12 @@ impl YtQuality {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum QualityFlag { Crf, Cq, Qscale, None }
+pub enum CodecPlatform { All, Desktop, Android }
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PresetStyle { X264, Nvenc, None }
+pub enum QualityFlag { Crf, Cq, Qvbr, Icq, Qscale, Bitrate, None }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PresetStyle { X264, Nvenc, Qsv, Amf, None }
 
 #[derive(Clone, Copy)]
 pub struct VideoCodecInfo {
@@ -213,12 +216,15 @@ pub struct VideoCodecInfo {
     pub supports_profile: bool,
     pub supports_level: bool,
     pub supports_bitrate: bool,
+    pub platform: CodecPlatform,
     pub note: &'static str,
 }
 
 pub const DEFAULT_VIDEO_CODEC: &str = "libx264";
 pub const X264_PRESETS: [&str; 9] = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"];
 pub const NVENC_PRESETS: [&str; 7] = ["p1", "p2", "p3", "p4", "p5", "p6", "p7"];
+pub const QSV_PRESETS: [&str; 7] = ["veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"];
+pub const AMF_PRESETS: [&str; 4] = ["speed", "balanced", "quality", "high_quality"];
 pub const H264_PROFILES: [&str; 4] = ["auto", "baseline", "main", "high"];
 pub const HEVC_PROFILES: [&str; 3] = ["auto", "main", "main10"];
 pub const H264_LEVELS: [&str; 6] = ["auto", "3.1", "4.0", "4.1", "4.2", "5.1"];
@@ -227,22 +233,36 @@ pub const LOG_LEVELS: [&str; 5] = ["error", "warning", "info", "verbose", "debug
 
 macro_rules! codec {
     ($id:expr, $label:expr, $qf:expr, $min:expr, $max:expr, $def:expr, $ps:expr, $pre:expr, $tune:expr, $prof:expr, $lvl:expr, $br:expr, $note:expr) => {
+        codec!($id, $label, $qf, $min, $max, $def, $ps, $pre, $tune, $prof, $lvl, $br, CodecPlatform::All, $note)
+    };
+    ($id:expr, $label:expr, $qf:expr, $min:expr, $max:expr, $def:expr, $ps:expr, $pre:expr, $tune:expr, $prof:expr, $lvl:expr, $br:expr, $platform:expr, $note:expr) => {
         VideoCodecInfo {
             id: $id, label: $label, quality_flag: $qf, min_quality: $min, max_quality: $max, default_quality: $def,
             preset_style: $ps, supports_preset: $pre, supports_tune: $tune, supports_profile: $prof,
-            supports_level: $lvl, supports_bitrate: $br, note: $note,
+            supports_level: $lvl, supports_bitrate: $br, platform: $platform, note: $note,
         }
     };
 }
 
-pub const VIDEO_CODECS: [VideoCodecInfo; 9] = [
+pub const VIDEO_CODECS: [VideoCodecInfo; 20] = [
     codec!("libx264", "H.264 (libx264)", QualityFlag::Crf, 0, 51, 23, PresetStyle::X264, true, true, true, true, true, "Plays almost everywhere. Lower quality values mean higher quality."),
     codec!("libx265", "H.265 / HEVC (libx265)", QualityFlag::Crf, 0, 51, 28, PresetStyle::X264, true, true, true, false, true, "Smaller files than H.264, slower to encode and less widely supported."),
     codec!("libvpx-vp9", "VP9 (libvpx-vp9)", QualityFlag::Crf, 0, 63, 32, PresetStyle::None, false, false, false, false, true, "Open codec for WebM and MKV. Good compression, slower than H.264."),
     codec!("libvpx", "VP8 (libvpx)", QualityFlag::Crf, 4, 63, 30, PresetStyle::None, false, false, false, false, true, "Older WebM codec for broad browser compatibility."),
     codec!("libaom-av1", "AV1 (libaom-av1)", QualityFlag::Crf, 0, 63, 32, PresetStyle::None, false, false, false, false, true, "Royalty-free AV1. Very slow in software; use short clips."),
-    codec!("h264_nvenc", "H.264 (NVIDIA NVENC)", QualityFlag::Cq, 0, 51, 23, PresetStyle::Nvenc, true, false, true, false, true, "Fast hardware encoding on supported NVIDIA GPUs."),
-    codec!("hevc_nvenc", "H.265 (NVIDIA NVENC)", QualityFlag::Cq, 0, 51, 28, PresetStyle::Nvenc, true, false, true, false, true, "Fast hardware HEVC on supported NVIDIA GPUs."),
+    codec!("h264_nvenc", "H.264 (NVIDIA NVENC)", QualityFlag::Cq, 0, 51, 23, PresetStyle::Nvenc, true, false, true, false, true, CodecPlatform::Desktop, "Fast hardware encoding on supported NVIDIA GPUs."),
+    codec!("hevc_nvenc", "H.265 (NVIDIA NVENC)", QualityFlag::Cq, 0, 51, 28, PresetStyle::Nvenc, true, false, true, false, true, CodecPlatform::Desktop, "Fast hardware HEVC on supported NVIDIA GPUs."),
+    codec!("av1_nvenc", "AV1 (NVIDIA NVENC)", QualityFlag::Cq, 0, 63, 32, PresetStyle::Nvenc, true, false, false, false, true, CodecPlatform::Desktop, "Hardware AV1 encoding on supported NVIDIA GPUs."),
+    codec!("h264_qsv", "H.264 (Intel Quick Sync)", QualityFlag::Icq, 1, 51, 23, PresetStyle::Qsv, true, false, true, false, true, CodecPlatform::Desktop, "Fast hardware encoding on supported Intel GPUs with Quick Sync Video."),
+    codec!("hevc_qsv", "H.265 (Intel Quick Sync)", QualityFlag::Icq, 1, 51, 28, PresetStyle::Qsv, true, false, true, false, true, CodecPlatform::Desktop, "Hardware HEVC on supported Intel GPUs with Quick Sync Video."),
+    codec!("av1_qsv", "AV1 (Intel Quick Sync)", QualityFlag::Icq, 1, 51, 32, PresetStyle::Qsv, true, false, false, false, true, CodecPlatform::Desktop, "Hardware AV1 on newer Intel GPUs with Quick Sync Video."),
+    codec!("h264_amf", "H.264 (AMD AMF)", QualityFlag::Qvbr, 0, 51, 23, PresetStyle::Amf, true, false, false, false, true, CodecPlatform::Desktop, "Fast hardware encoding on supported AMD GPUs with AMF."),
+    codec!("hevc_amf", "H.265 (AMD AMF)", QualityFlag::Qvbr, 0, 51, 28, PresetStyle::Amf, true, false, false, false, true, CodecPlatform::Desktop, "Hardware HEVC on supported AMD GPUs with AMF."),
+    codec!("av1_amf", "AV1 (AMD AMF)", QualityFlag::Qvbr, 0, 51, 32, PresetStyle::Amf, true, false, false, false, true, CodecPlatform::Desktop, "Hardware AV1 on supported AMD GPUs with AMF."),
+    codec!("h264_mediacodec", "H.264 (Android MediaCodec)", QualityFlag::Bitrate, 0, 0, 0, PresetStyle::None, false, false, false, false, true, CodecPlatform::Android, "Fast hardware encoding through Android MediaCodec. Set a bitrate; support varies by phone."),
+    codec!("hevc_mediacodec", "H.265 (Android MediaCodec)", QualityFlag::Bitrate, 0, 0, 0, PresetStyle::None, false, false, false, false, true, CodecPlatform::Android, "Hardware HEVC through Android MediaCodec. Set a bitrate; support varies by phone."),
+    codec!("av1_mediacodec", "AV1 (Android MediaCodec)", QualityFlag::Bitrate, 0, 0, 0, PresetStyle::None, false, false, false, false, true, CodecPlatform::Android, "Hardware AV1 through Android MediaCodec. Only newer phones have an AV1 encoder."),
+    codec!("vp9_mediacodec", "VP9 (Android MediaCodec)", QualityFlag::Bitrate, 0, 0, 0, PresetStyle::None, false, false, false, false, true, CodecPlatform::Android, "Hardware VP9 through Android MediaCodec. Set a bitrate; support varies by phone."),
     codec!("mpeg4", "MPEG-4 Part 2", QualityFlag::Qscale, 1, 31, 5, PresetStyle::None, false, false, false, false, true, "Legacy codec for old players. Quality scale runs from 1 (best) to 31."),
     codec!("gif", "GIF", QualityFlag::None, 0, 0, 0, PresetStyle::None, false, false, false, false, false, "Animated GIF uses its own palette. Frame rate and size matter most."),
 ];
@@ -255,6 +275,8 @@ pub fn presets_for(codec_id: &str) -> Vec<&'static str> {
     match video_codec_by_id(codec_id).preset_style {
         PresetStyle::X264 => X264_PRESETS.to_vec(),
         PresetStyle::Nvenc => NVENC_PRESETS.to_vec(),
+        PresetStyle::Qsv => QSV_PRESETS.to_vec(),
+        PresetStyle::Amf => AMF_PRESETS.to_vec(),
         PresetStyle::None => vec![],
     }
 }
@@ -263,15 +285,28 @@ pub fn default_preset_for(codec_id: &str) -> &'static str {
     match video_codec_by_id(codec_id).preset_style {
         PresetStyle::X264 => "medium",
         PresetStyle::Nvenc => "p4",
+        PresetStyle::Qsv => "medium",
+        PresetStyle::Amf => "balanced",
         PresetStyle::None => "",
     }
 }
 
 pub fn profiles_for(codec_id: &str) -> Vec<&'static str> {
     match codec_id {
-        "libx264" | "h264_nvenc" => H264_PROFILES.to_vec(),
-        "libx265" | "hevc_nvenc" => HEVC_PROFILES.to_vec(),
+        "libx264" | "h264_nvenc" | "h264_qsv" => H264_PROFILES.to_vec(),
+        "libx265" | "hevc_nvenc" | "hevc_qsv" => HEVC_PROFILES.to_vec(),
         _ => vec!["auto"],
+    }
+}
+
+pub fn codec_fits_container(codec_id: &str, container_id: &str) -> bool {
+    let container = container_by_id(container_id);
+    if container.audio_only { return false; }
+    if container.gif { return codec_id == "gif"; }
+    match container_id {
+        "webm" => matches!(codec_id, "libvpx-vp9" | "libvpx" | "libaom-av1" | "av1_nvenc" | "av1_qsv" | "av1_amf" | "av1_mediacodec" | "vp9_mediacodec"),
+        "mp4" | "mov" => matches!(codec_id, "libx264" | "libx265" | "h264_nvenc" | "hevc_nvenc" | "av1_nvenc" | "h264_qsv" | "hevc_qsv" | "av1_qsv" | "h264_amf" | "hevc_amf" | "av1_amf" | "h264_mediacodec" | "hevc_mediacodec" | "av1_mediacodec" | "vp9_mediacodec" | "libaom-av1" | "libvpx-vp9" | "mpeg4"),
+        _ => codec_id != "gif",
     }
 }
 

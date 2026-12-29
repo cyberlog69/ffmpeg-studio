@@ -32,6 +32,7 @@ All captures are live windows from the Rust desktop build on Windows. The two jo
 - Trim start and duration.
 - Container: MP4, MKV, MOV, WebM, AVI, GIF, MP3, M4A, WAV, FLAC, OGG, Opus.
 - Video: encode or stream copy or no video, codec catalog (H.264, H.265, VP9, AV1 and more), quality or bitrate control, encoder preset, tune, profile, level, pixel format, resolution with aspect handling, frame rate.
+- Hardware encoding: Windows desktop offers NVIDIA NVENC, Intel Quick Sync and AMD AMF for H.264, H.265 and AV1 when the GPU and driver support them. Android offers MediaCodec for H.264, H.265, AV1 and VP9 with a target bitrate. Encoders are filtered by platform, and incompatible container or pixel format choices are flagged before running.
 - Audio: encode or stream copy or no audio, codec catalog, bitrate, sample rate, channels, volume, loudness normalisation.
 - Filters: crop, rotation and flip, speed change with pitch-preserving audio, brightness, contrast, saturation, deinterlace, light denoise, watermark image with position and opacity.
 - Subtitles: keep or drop, container-aware conversion notes.
@@ -155,7 +156,7 @@ $env:RUSTFLAGS = "-C link-self-contained=no -L native=<compat-dir> -L native=<LL
 
 ### Desktop unit tests
 
-`cargo test` covers tokenizing, quoting, command building for FFmpeg and yt-dlp, Combine copy and re-encode arguments, Split segment and range parsing and arguments, format selector logic, validation, lookup JSON parsing, progress parsing, and size and clock formatting: 15 tests.
+`cargo test` covers tokenizing, quoting, command building for FFmpeg and yt-dlp, hardware encoder arguments, Combine copy and re-encode arguments, Split segment and range parsing and arguments, format selector logic, validation, lookup JSON parsing, progress parsing, and size and clock formatting: 17 tests.
 
 ## Build the Android app
 
@@ -180,7 +181,7 @@ Debug APKs are written to `composeApp/build/outputs/apk/debug/`:
 - `composeApp-x86_64-debug.apk`
 - `composeApp-universal-debug.apk`
 
-Unit tests live in `composeApp/src/commonTest`: `CommandBuilderTest` (18 tests, including Combine and Split builders and validators) and `AppControllerTest` (14 tests, including Combine list write and cleanup and Split segment and range jobs), 32 total.
+Unit tests live in `composeApp/src/commonTest`: `CommandBuilderTest` (20 tests, including hardware encoder arguments, platform validation, Combine and Split builders) and `AppControllerTest` (15 tests, including platform codec filtering, Combine list write and cleanup, and Split segment and range jobs), 35 total.
 
 ### Reusable Gradle build cache
 
@@ -219,14 +220,14 @@ Recorded on December 29, 2026 on Windows with the toolchain above.
 | Check | Result |
 | --- | --- |
 | Rust check and build | `cargo test` and `cargo build --release` succeeded |
-| Rust unit tests | 15 passed, 0 failed |
+| Rust unit tests | 17 passed, 0 failed |
 | Live conversion through the Rust UI | Input 3 second test clip, Convert file pressed, job finished, `rust-ui-test.mp4` saved with duration 3.000000 seconds and 357187 bytes |
 | Live Combine through the Rust UI | Combine now pressed on two seeded inputs, job finished, `combined.mp4` saved with duration 3.523242 seconds and 122427 bytes, concat list written during the job and removed after it |
 | Live Split through the Rust UI | Split now pressed on a 3 second clip with 1 second segments, job finished, `part-01.mp4` (1.523220 seconds, 90078 bytes) and `part-02.mp4` (1.500000 seconds, 106287 bytes) saved |
 | FFmpeg CLI cross-checks | Copy concat, mixed-source re-encode concat, segment split, and range copy and re-encode split all produced the expected durations with `tools/bin/ffmpeg.exe` |
 | Live windows captured | `rust-convert.png`, `rust-download.png`, `rust-combine.png`, `rust-split.png`, `rust-combine-job.png`, `rust-split-job.png`, `rust-jobs.png`, `rust-settings-light.png` |
 | Android build | `:composeApp:assembleDebug` successful on Gradle 9.9.4 and AGP 9.5.3, four debug APKs produced (95.2 to 166.1 MB) after removing the yt-dlp library |
-| Android unit tests | 32 passed, 0 failed (18 command builder, 14 controller) |
+| Android unit tests | 35 passed, 0 failed (20 command builder, 15 controller) |
 | Security hardening | Upgraded AGP and forced patched libraries across the buildscript and all tooling configurations (Guava 33.8.0, Bouncy Castle 1.87, jose4j 0.9.7, jdom2 2.0.6.1, commons-lang3 3.18.0, httpclient 4.5.14) and app runtime libraries (commons-io 2.22.0, commons-compress 1.28.0); renamed the `single_scroll` helper argument that triggered the Rust hard-coded salt heuristic |
 | Reusable Gradle cache | Init script installed, clean compile served `FROM-CACHE` in 15 seconds |
 | Desktop tool inspection | FFmpeg 9.1, ffprobe 9.1 and yt-dlp detected and shown as Ready in Settings |
@@ -235,6 +236,8 @@ Recorded on December 29, 2026 on Windows with the toolchain above.
 ## Known limits
 
 - The Rust desktop app is built and verified on Windows. Other desktop operating systems are not tested.
+- Hardware encoding needs a compatible GPU and current driver, and not every GPU supports every codec (for example AV1 needs a newer GPU). This repository verifies the generated FFmpeg arguments and platform filtering with unit tests; actual hardware encoding was not run on a physical GPU or Android phone in this environment.
+- Hardware encoding applies to Convert video encoding. Stream copy, Combine re-encode and Split re-encode continue to use the listed software codecs.
 - The desktop app calls a child `curl` and Windows `tar.exe` or PowerShell archive extraction when installing or updating tools.
 - Android has no Download tab and does not bundle or call yt-dlp; browser cookies and in-app tool installation are Windows desktop features. Android uses the bundled FFmpeg and ffprobe binaries for Convert, Combine and Split.
 - The Android APKs are still large because every ABI carries the bundled FFmpeg binaries.

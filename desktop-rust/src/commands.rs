@@ -190,10 +190,24 @@ pub fn build_ffmpeg_args(spec: &FfmpegSpec, input: &str, output: &str, watermark
                         args.extend(["-cq".into(), spec.quality.to_string(), "-b:v".into(), "0".into()]);
                     } else { append_video_bitrate(&mut args, spec); }
                 }
+                QualityFlag::Qvbr => {
+                    if spec.rate_control == RateControl::Quality {
+                        args.extend(["-rc".into(), "qvbr".into(), "-qvbr_quality_level".into(), spec.quality.to_string()]);
+                    } else { append_video_bitrate(&mut args, spec); }
+                }
+                QualityFlag::Icq => {
+                    if spec.rate_control == RateControl::Quality {
+                        args.extend(["-global_quality".into(), spec.quality.to_string()]);
+                    } else { append_video_bitrate(&mut args, spec); }
+                }
                 QualityFlag::Qscale => {
                     if spec.rate_control == RateControl::Quality {
                         args.extend(["-q:v".into(), spec.quality.to_string()]);
                     } else { append_video_bitrate(&mut args, spec); }
+                }
+                QualityFlag::Bitrate => {
+                    if info.id.ends_with("_mediacodec") { args.extend(["-bitrate_mode".into(), "vbr".into()]); }
+                    append_video_bitrate(&mut args, spec);
                 }
                 QualityFlag::None => {}
             }
@@ -696,6 +710,20 @@ impl ValidationResult {
     pub fn ok(&self) -> bool { self.errors.is_empty() }
 }
 
+fn desktop_gpu_name(codec_id: &str) -> &'static str {
+    if codec_id.ends_with("_nvenc") { "NVIDIA NVENC" }
+    else if codec_id.ends_with("_qsv") { "Intel Quick Sync" }
+    else if codec_id.ends_with("_amf") { "AMD AMF" }
+    else { "Desktop hardware" }
+}
+
+fn desktop_gpu_requirement(codec_id: &str) -> &'static str {
+    if codec_id.ends_with("_nvenc") { "NVIDIA GPU" }
+    else if codec_id.ends_with("_qsv") { "Intel GPU" }
+    else if codec_id.ends_with("_amf") { "AMD GPU" }
+    else { "GPU" }
+}
+
 fn valid_bitrate(value: &str) -> bool {
     let t = value.trim();
     if t.is_empty() { return false; }
@@ -792,12 +820,15 @@ pub fn validate_ffmpeg(spec: &FfmpegSpec, platform_name: &str) -> ValidationResu
 
     if video_encode && !force_gif {
         let codec = video_codec_by_id(&spec.video_codec);
-        if codec.quality_flag != QualityFlag::None && spec.rate_control == RateControl::Quality {
+        let has_quality = !matches!(codec.quality_flag, QualityFlag::None | QualityFlag::Bitrate);
+        if has_quality && spec.rate_control == RateControl::Quality {
             if spec.quality < codec.min_quality || spec.quality > codec.max_quality {
                 errors.push(format!("{} quality must be between {} and {}.", codec.label, codec.min_quality, codec.max_quality));
             }
         }
-        if spec.rate_control == RateControl::Bitrate || codec.quality_flag == QualityFlag::None {
+        let needs_bitrate = codec.quality_flag == QualityFlag::Bitrate
+            || (spec.rate_control == RateControl::Bitrate && codec.supports_bitrate);
+        if needs_bitrate {
             if spec.video_bitrate.trim().is_empty() {
                 errors.push("Enter a video bitrate such as 4M, or switch rate control to Quality.".into());
             } else if !valid_bitrate(&spec.video_bitrate) {
@@ -812,19 +843,29 @@ pub fn validate_ffmpeg(spec: &FfmpegSpec, platform_name: &str) -> ValidationResu
                 warnings.push("Set a buffer size (for example 8M) when using a maximum bitrate.".into());
             }
         }
-        if platform_name == "Android" && codec.id.ends_with("_nvenc") {
-            errors.push("NVENC needs a desktop NVIDIA GPU. Pick libx264 or libx265 on Android.".into());
-        } else if codec.id.ends_with("_nvenc") {
-            warnings.push("NVENC needs a compatible NVIDIA GPU and driver. FFmpeg will report an error if it is missing.".into());
+        if codec.platform == CodecPlatform::Desktop {
+            if platform_name == "Android" {
+                errors.push(format!("{} needs a desktop {} and is not available on Android. Pick libx264, libx265 or a MediaCodec codec.", desktop_gpu_name(&codec.id), desktop_gpu_requirement(&codec.id)));
+            } else {
+                warnings.push(format!("{} needs a compatible {} and driver. FFmpeg will report an error if it is missing.", desktop_gpu_name(&codec.id), desktop_gpu_requirement(&codec.id)));
+            }
+        } else if codec.platform == CodecPlatform::Android {
+            if platform_name == "Android" {
+                warnings.push("Android MediaCodec uses the device hardware encoder. Support varies by phone; FFmpeg will report an error if it is missing.".into());
+            } else {
+                errors.push("Android MediaCodec encoding is only available on Android. Pick a desktop codec.".into());
+            }
         }
         if spec.video_codec == "gif" && spec.container != "gif" {
             errors.push("The GIF codec needs the GIF container.".into());
         }
-        if container.id == "webm" && !["libvpx-vp9", "libvpx", "libaom-av1"].contains(&spec.video_codec.as_str()) {
+        if container.id == "webm" && !codec_fits_container(&spec.video_codec, container.id) {
             errors.push("WebM can hold VP9, VP8 or AV1 video. Pick one of those codecs or switch container.".into());
         }
         if !PIXEL_FORMATS.contains(&spec.pixel_format.as_str()) {
             errors.push("Pick a valid pixel format.".into());
+        } else if spec.video_codec.ends_with("_mediacodec") && !matches!(spec.pixel_format.as_str(), "auto" | "yuv420p") {
+            errors.push("MediaCodec encoders need an 8-bit 4:2:0 pixel format. Pick Auto or yuv420p.".into());
         }
     }
 
@@ -945,7 +986,10 @@ pub fn describe_quality(info: &VideoCodecInfo) -> String {
     match info.quality_flag {
         QualityFlag::Crf => format!("CRF {} to {}. Lower keeps more detail.", info.min_quality, info.max_quality),
         QualityFlag::Cq => format!("CQ {} to {}. Lower keeps more detail.", info.min_quality, info.max_quality),
+        QualityFlag::Qvbr => format!("QVBR {} to {}. Lower keeps more detail.", info.min_quality, info.max_quality),
+        QualityFlag::Icq => format!("ICQ {} to {}. Lower keeps more detail.", info.min_quality, info.max_quality),
         QualityFlag::Qscale => format!("Quality scale {} to {}. 1 is best.", info.min_quality, info.max_quality),
+        QualityFlag::Bitrate => "Uses the video bitrate instead of a quality value.".into(),
         QualityFlag::None => "No quality slider for this codec.".into(),
     }
 }
@@ -1412,5 +1456,85 @@ mod tests {
         assert_eq!(format_bytes(1024.0), "1 KB");
         assert_eq!(format_bytes(1536.0), "1.5 KB");
         assert_eq!(format_clock(3661.0), "01:01:01");
+    }
+
+    #[test]
+    fn hardware_encoders_build_expected_quality_args() {
+        let mut spec = FfmpegSpec::default();
+        spec.video_codec = "h264_nvenc".into();
+        spec.preset = default_preset_for("h264_nvenc").into();
+        let args = build_ffmpeg_args(&spec, "in.mp4", "out.mp4", None);
+        assert!(args.windows(2).any(|w| w == ["-rc", "vbr"]));
+        assert!(args.windows(2).any(|w| w == ["-cq", "23"]));
+        assert!(args.windows(2).any(|w| w == ["-b:v", "0"]));
+        assert!(args.windows(2).any(|w| w == ["-preset", "p4"]));
+
+        spec.video_codec = "hevc_qsv".into();
+        spec.quality = 27;
+        spec.preset = default_preset_for("hevc_qsv").into();
+        let args = build_ffmpeg_args(&spec, "in.mp4", "out.mp4", None);
+        assert!(args.windows(2).any(|w| w == ["-c:v", "hevc_qsv"]));
+        assert!(args.windows(2).any(|w| w == ["-global_quality", "27"]));
+        assert!(args.windows(2).any(|w| w == ["-preset", "medium"]));
+
+        spec.video_codec = "av1_amf".into();
+        spec.quality = 30;
+        spec.preset = default_preset_for("av1_amf").into();
+        let args = build_ffmpeg_args(&spec, "in.mp4", "out.mp4", None);
+        assert!(args.windows(2).any(|w| w == ["-rc", "qvbr"]));
+        assert!(args.windows(2).any(|w| w == ["-qvbr_quality_level", "30"]));
+        assert!(args.windows(2).any(|w| w == ["-preset", "balanced"]));
+
+        spec.video_codec = "h264_mediacodec".into();
+        spec.video_bitrate = "5M".into();
+        spec.preset = default_preset_for("h264_mediacodec").into();
+        let args = build_ffmpeg_args(&spec, "in.mp4", "out.mp4", None);
+        assert!(args.windows(2).any(|w| w == ["-c:v", "h264_mediacodec"]));
+        assert!(args.windows(2).any(|w| w == ["-bitrate_mode", "vbr"]));
+        assert!(args.windows(2).any(|w| w == ["-b:v", "5M"]));
+    }
+
+    #[test]
+    fn hardware_platform_bitrate_and_container_validation() {
+        let mut spec = FfmpegSpec::default();
+        spec.input = "in.mp4".into();
+        spec.output_dir = "out".into();
+
+        spec.video_codec = "h264_mediacodec".into();
+        let result = validate_ffmpeg(&spec, "Windows");
+        assert!(result.errors.iter().any(|e| e.contains("only available on Android")));
+
+        spec.video_codec = "hevc_amf".into();
+        let result = validate_ffmpeg(&spec, "Android");
+        assert!(result.errors.iter().any(|e| e.contains("AMD AMF") && e.contains("not available on Android")));
+
+        spec.video_codec = "h264_mediacodec".into();
+        spec.video_bitrate = String::new();
+        let result = validate_ffmpeg(&spec, "Android");
+        assert!(result.errors.iter().any(|e| e.contains("video bitrate")));
+
+        spec.video_bitrate = "4M".into();
+        let result = validate_ffmpeg(&spec, "Android");
+        assert!(result.errors.is_empty(), "unexpected errors: {:?}", result.errors);
+        assert!(result.warnings.iter().any(|w| w.contains("MediaCodec")));
+
+        spec.pixel_format = "yuv444p".into();
+        let result = validate_ffmpeg(&spec, "Android");
+        assert!(result.errors.iter().any(|e| e.contains("4:2:0")));
+
+        spec.pixel_format = "auto".into();
+        spec.container = "webm".into();
+        spec.video_codec = "av1_nvenc".into();
+        let result = validate_ffmpeg(&spec, "Windows");
+        assert!(result.errors.is_empty(), "unexpected errors: {:?}", result.errors);
+
+        spec.video_codec = "vp9_mediacodec".into();
+        let result = validate_ffmpeg(&spec, "Android");
+        assert!(result.errors.is_empty(), "unexpected errors: {:?}", result.errors);
+
+        assert!(codec_fits_container("av1_qsv", "webm"));
+        assert!(!codec_fits_container("h264_qsv", "webm"));
+        assert_eq!(default_preset_for("av1_amf"), "balanced");
+        assert_eq!(presets_for("h264_qsv")[0], "veryfast");
     }
 }

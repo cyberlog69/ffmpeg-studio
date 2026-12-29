@@ -159,10 +159,25 @@ object FfmpegCommands {
                     } else {
                         appendVideoBitrate(args, spec)
                     }
+                    QualityFlag.QVBR -> if (spec.rateControl == RateControl.QUALITY) {
+                        args += listOf("-rc", "qvbr", "-qvbr_quality_level", spec.quality.toString())
+                    } else {
+                        appendVideoBitrate(args, spec)
+                    }
+                    QualityFlag.ICQ -> if (spec.rateControl == RateControl.QUALITY) {
+                        args += "-global_quality"
+                        args += spec.quality.toString()
+                    } else {
+                        appendVideoBitrate(args, spec)
+                    }
                     QualityFlag.QSCALE -> if (spec.rateControl == RateControl.QUALITY) {
                         args += "-q:v"
                         args += spec.quality.toString()
                     } else {
+                        appendVideoBitrate(args, spec)
+                    }
+                    QualityFlag.BITRATE -> {
+                        if (info.id.endsWith("_mediacodec")) args += listOf("-bitrate_mode", "vbr")
                         appendVideoBitrate(args, spec)
                     }
                     QualityFlag.NONE -> Unit
@@ -687,12 +702,15 @@ object Validation {
 
         if (videoEncode && !forceGif) {
             val codec = VideoCodecCatalog.byId(spec.videoCodec)
-            if (codec.qualityFlag != QualityFlag.NONE && spec.rateControl == RateControl.QUALITY) {
+            val hasQuality = codec.qualityFlag != QualityFlag.NONE && codec.qualityFlag != QualityFlag.BITRATE
+            if (hasQuality && spec.rateControl == RateControl.QUALITY) {
                 if (spec.quality !in codec.minQuality..codec.maxQuality) {
                     errors += "${codec.label} quality must be between ${codec.minQuality} and ${codec.maxQuality}."
                 }
             }
-            if (spec.rateControl == RateControl.BITRATE || codec.qualityFlag == QualityFlag.NONE) {
+            val needsBitrate = codec.qualityFlag == QualityFlag.BITRATE ||
+                (spec.rateControl == RateControl.BITRATE && codec.supportsBitrate)
+            if (needsBitrate) {
                 if (spec.videoBitrate.isBlank()) {
                     errors += "Enter a video bitrate such as 4M, or switch rate control to Quality."
                 } else if (!bitrateRegex.matches(spec.videoBitrate.trim())) {
@@ -707,19 +725,29 @@ object Validation {
                     warnings += "Set a buffer size (for example 8M) when using a maximum bitrate."
                 }
             }
-            if (platformName == "Android" && codec.id.endsWith("_nvenc")) {
-                errors += "NVENC needs a desktop NVIDIA GPU. Pick libx264 or libx265 on Android."
-            } else if (codec.id.endsWith("_nvenc")) {
-                warnings += "NVENC needs a compatible NVIDIA GPU and driver. FFmpeg will report an error if it is missing."
+            when (codec.platform) {
+                CodecPlatform.DESKTOP -> if (platformName == "Android") {
+                    errors += "${desktopGpuName(codec.id)} needs a desktop ${desktopGpuRequirement(codec.id)} and is not available on Android. Pick libx264, libx265 or a MediaCodec codec."
+                } else {
+                    warnings += "${desktopGpuName(codec.id)} needs a compatible ${desktopGpuRequirement(codec.id)} and driver. FFmpeg will report an error if it is missing."
+                }
+                CodecPlatform.ANDROID -> if (platformName == "Android") {
+                    warnings += "Android MediaCodec uses the device hardware encoder. Support varies by phone; FFmpeg will report an error if it is missing."
+                } else {
+                    errors += "Android MediaCodec encoding is only available on Android. Pick a desktop codec."
+                }
+                CodecPlatform.ALL -> Unit
             }
             if (spec.videoCodec == "gif" && spec.container != "gif") {
                 errors += "The GIF codec needs the GIF container."
             }
-            if (container.id == "webm" && spec.videoCodec !in listOf("libvpx-vp9", "libvpx", "libaom-av1")) {
+            if (container.id == "webm" && !VideoCodecCatalog.fitsContainer(spec.videoCodec, container.id)) {
                 errors += "WebM can hold VP9, VP8 or AV1 video. Pick one of those codecs or switch container."
             }
             if (spec.pixelFormat !in VideoCodecCatalog.pixelFormats) {
                 errors += "Pick a valid pixel format."
+            } else if (spec.videoCodec.endsWith("_mediacodec") && spec.pixelFormat !in listOf("auto", "yuv420p")) {
+                errors += "MediaCodec encoders need an 8-bit 4:2:0 pixel format. Pick Auto or yuv420p."
             }
         }
 
@@ -870,10 +898,27 @@ object Validation {
         return ValidationResult(errors, warnings)
     }
 
+    private fun desktopGpuName(codecId: String): String = when {
+        codecId.endsWith("_nvenc") -> "NVIDIA NVENC"
+        codecId.endsWith("_qsv") -> "Intel Quick Sync"
+        codecId.endsWith("_amf") -> "AMD AMF"
+        else -> "Desktop hardware"
+    }
+
+    private fun desktopGpuRequirement(codecId: String): String = when {
+        codecId.endsWith("_nvenc") -> "NVIDIA GPU"
+        codecId.endsWith("_qsv") -> "Intel GPU"
+        codecId.endsWith("_amf") -> "AMD GPU"
+        else -> "GPU"
+    }
+
     fun describeQuality(info: VideoCodecInfo): String = when (info.qualityFlag) {
         QualityFlag.CRF -> "CRF ${info.minQuality} to ${info.maxQuality}. Lower keeps more detail."
         QualityFlag.CQ -> "CQ ${info.minQuality} to ${info.maxQuality}. Lower keeps more detail."
+        QualityFlag.QVBR -> "QVBR ${info.minQuality} to ${info.maxQuality}. Lower keeps more detail."
+        QualityFlag.ICQ -> "ICQ ${info.minQuality} to ${info.maxQuality}. Lower keeps more detail."
         QualityFlag.QSCALE -> "Quality scale ${info.minQuality} to ${info.maxQuality}. 1 is best."
+        QualityFlag.BITRATE -> "Uses the video bitrate instead of a quality value."
         QualityFlag.NONE -> "No quality slider for this codec."
     }
 }

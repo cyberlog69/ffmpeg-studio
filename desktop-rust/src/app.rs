@@ -302,7 +302,9 @@ impl Studio {
         self.set_theme(next);
     }
 
-    pub fn available_video_codecs(&self) -> Vec<VideoCodecInfo> { VIDEO_CODECS.to_vec() }
+    pub fn available_video_codecs(&self) -> Vec<VideoCodecInfo> {
+        VIDEO_CODECS.iter().copied().filter(|c| c.platform != CodecPlatform::Android).collect()
+    }
 
     pub fn set_container(&mut self, container_id: &str) {
         let spec = &self.ff;
@@ -342,14 +344,8 @@ impl Studio {
                 next.audio_codec = "aac".into();
             }
             if next.video_codec == "gif" { next.video_codec = DEFAULT_VIDEO_CODEC.into(); }
-            if target.id == "webm" && !["libvpx-vp9", "libvpx", "libaom-av1"].contains(&next.video_codec.as_str()) {
-                if next.video_mode == VideoMode::Encode { next.video_codec = "libvpx-vp9".into(); }
-            }
-            if (target.id == "mp4" || target.id == "mov")
-                && !["libx264", "libx265", "h264_nvenc", "hevc_nvenc", "libaom-av1", "libvpx-vp9", "mpeg4"].contains(&next.video_codec.as_str())
-                && next.video_mode == VideoMode::Encode
-            {
-                next.video_codec = "libx264".into();
+            if !codec_fits_container(&next.video_codec, target.id) && next.video_mode == VideoMode::Encode {
+                next.video_codec = if target.id == "webm" { "libvpx-vp9".into() } else { DEFAULT_VIDEO_CODEC.into() };
             }
         }
         self.ff = next;
@@ -371,6 +367,9 @@ impl Studio {
             if presets_for(id).contains(&current_preset.as_str()) { current_preset } else { default_preset_for(id).to_string() }
         } else { String::new() };
         if !info.supports_tune { self.ff.tune = "none".into(); }
+        if info.quality_flag == QualityFlag::Bitrate && self.ff.video_bitrate.trim().is_empty() {
+            self.ff.video_bitrate = "4M".into();
+        }
         self.ff.profile = "auto".into();
         self.ff.level = "auto".into();
         self.dirty = true;

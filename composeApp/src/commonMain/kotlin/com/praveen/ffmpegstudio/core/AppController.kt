@@ -151,8 +151,8 @@ class AppController(
     }
 
     fun availableVideoCodecs(): List<VideoCodecInfo> =
-        if (engine.platformName == "Android") VideoCodecCatalog.all.filterNot { it.id.endsWith("_nvenc") }
-        else VideoCodecCatalog.all
+        if (engine.platformName == "Android") VideoCodecCatalog.all.filter { it.platform != CodecPlatform.DESKTOP }
+        else VideoCodecCatalog.all.filter { it.platform != CodecPlatform.ANDROID }
 
     fun setContainer(containerId: String) {
         val currentState = _state.value
@@ -201,13 +201,13 @@ class AppController(
             if (next.videoCodec == "gif") {
                 next = next.copy(videoCodec = availableVideoCodecs().first().id)
             }
-            if (target.id == "webm" && next.videoCodec !in listOf("libvpx-vp9", "libvpx", "libaom-av1")) {
-                if (next.videoMode == VideoMode.ENCODE) next = next.copy(videoCodec = "libvpx-vp9")
+            if (next.videoMode == VideoMode.ENCODE && availableVideoCodecs().none { it.id == next.videoCodec }) {
+                val defaultCodec = availableVideoCodecs().firstOrNull { it.id == VideoCodecCatalog.DEFAULT }?.id
+                    ?: availableVideoCodecs().first().id
+                next = next.copy(videoCodec = defaultCodec)
             }
-            if ((target.id == "mp4" || target.id == "mov") &&
-                next.videoCodec !in listOf("libx264", "libx265", "h264_nvenc", "hevc_nvenc", "libaom-av1", "libvpx-vp9", "mpeg4")
-            ) {
-                if (next.videoMode == VideoMode.ENCODE) next = next.copy(videoCodec = "libx264")
+            if (next.videoMode == VideoMode.ENCODE && !VideoCodecCatalog.fitsContainer(next.videoCodec, target.id)) {
+                next = next.copy(videoCodec = if (target.id == "webm") "libvpx-vp9" else VideoCodecCatalog.DEFAULT)
             }
         }
         _state.value = currentState.copy(ffmpegSpec = next)

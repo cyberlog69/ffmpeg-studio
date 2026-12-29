@@ -318,6 +318,94 @@ class CommandBuilderTest {
     }
 
     @Test
+    fun hardwareEncodersBuildExpectedQualityArgs() {
+        val nvenc = FfmpegSpec(
+            input = "in.mp4",
+            outputDir = "out",
+            outputName = "out",
+            videoCodec = "h264_nvenc",
+            preset = VideoCodecCatalog.defaultPresetFor("h264_nvenc"),
+        )
+        val nvencArgs = FfmpegCommands.buildArgs(nvenc, "in.mp4", "out/out.mp4")
+        assertSequence(nvencArgs, listOf("-c:v", "h264_nvenc"))
+        assertSequence(nvencArgs, listOf("-rc", "vbr"))
+        assertSequence(nvencArgs, listOf("-cq", "23"))
+        assertSequence(nvencArgs, listOf("-b:v", "0"))
+        assertSequence(nvencArgs, listOf("-preset", "p4"))
+
+        val qsv = FfmpegSpec(
+            input = "in.mp4",
+            outputDir = "out",
+            outputName = "out",
+            videoCodec = "hevc_qsv",
+            quality = 27,
+            preset = VideoCodecCatalog.defaultPresetFor("hevc_qsv"),
+        )
+        val qsvArgs = FfmpegCommands.buildArgs(qsv, "in.mp4", "out/out.mp4")
+        assertSequence(qsvArgs, listOf("-c:v", "hevc_qsv"))
+        assertSequence(qsvArgs, listOf("-global_quality", "27"))
+        assertSequence(qsvArgs, listOf("-preset", "medium"))
+
+        val amf = FfmpegSpec(
+            input = "in.mp4",
+            outputDir = "out",
+            outputName = "out",
+            videoCodec = "av1_amf",
+            quality = 30,
+            preset = VideoCodecCatalog.defaultPresetFor("av1_amf"),
+        )
+        val amfArgs = FfmpegCommands.buildArgs(amf, "in.mp4", "out/out.mp4")
+        assertSequence(amfArgs, listOf("-c:v", "av1_amf"))
+        assertSequence(amfArgs, listOf("-rc", "qvbr"))
+        assertSequence(amfArgs, listOf("-qvbr_quality_level", "30"))
+        assertSequence(amfArgs, listOf("-preset", "balanced"))
+
+        val media = FfmpegSpec(
+            input = "in.mp4",
+            outputDir = "out",
+            outputName = "out",
+            videoCodec = "h264_mediacodec",
+            videoBitrate = "5M",
+        )
+        val mediaArgs = FfmpegCommands.buildArgs(media, "in.mp4", "out/out.mp4")
+        assertSequence(mediaArgs, listOf("-c:v", "h264_mediacodec"))
+        assertSequence(mediaArgs, listOf("-bitrate_mode", "vbr"))
+        assertSequence(mediaArgs, listOf("-b:v", "5M"))
+    }
+
+    @Test
+    fun hardwareValidationChecksPlatformBitratePixelFormatAndContainer() {
+        val base = FfmpegSpec(input = "in.mp4", outputDir = "out", outputName = "out", container = "mp4")
+
+        val mediaOnDesktop = Validation.validateFfmpeg(base.copy(videoCodec = "h264_mediacodec"), "Windows")
+        assertTrue(mediaOnDesktop.errors.any { it.contains("only available on Android") })
+
+        val nvencOnAndroid = Validation.validateFfmpeg(base.copy(videoCodec = "h264_nvenc", preset = "p4"), "Android")
+        assertTrue(nvencOnAndroid.errors.any { it.contains("NVIDIA NVENC") && it.contains("not available on Android") })
+
+        val missingBitrate = Validation.validateFfmpeg(base.copy(videoCodec = "h264_mediacodec", videoBitrate = ""), "Android")
+        assertTrue(missingBitrate.errors.any { it.contains("video bitrate") })
+
+        val okMedia = Validation.validateFfmpeg(base.copy(videoCodec = "h264_mediacodec", videoBitrate = "4M"), "Android")
+        assertTrue(okMedia.ok)
+        assertTrue(okMedia.warnings.any { it.contains("MediaCodec") })
+
+        val badPixel = Validation.validateFfmpeg(base.copy(videoCodec = "h264_mediacodec", videoBitrate = "4M", pixelFormat = "yuv444p"), "Android")
+        assertTrue(badPixel.errors.any { it.contains("4:2:0") })
+
+        val av1NvencWebm = Validation.validateFfmpeg(base.copy(container = "webm", videoCodec = "av1_nvenc", preset = "p4"), "Windows")
+        assertTrue(av1NvencWebm.ok, "unexpected errors: ${av1NvencWebm.errors}")
+
+        val vp9MediaWebm = Validation.validateFfmpeg(base.copy(container = "webm", videoCodec = "vp9_mediacodec", videoBitrate = "4M"), "Android")
+        assertTrue(vp9MediaWebm.ok, "unexpected errors: ${vp9MediaWebm.errors}")
+
+        assertTrue(VideoCodecCatalog.fitsContainer("av1_qsv", "webm"))
+        assertFalse(VideoCodecCatalog.fitsContainer("h264_qsv", "webm"))
+        assertEquals("balanced", VideoCodecCatalog.defaultPresetFor("av1_amf"))
+        assertEquals("veryfast", VideoCodecCatalog.presetsFor("h264_qsv").first())
+    }
+
+    @Test
     fun helpersFormatBytesAndClock() {
         assertEquals("512 B", formatBytes(512))
         assertEquals("1.5 KB", formatBytes(1536))

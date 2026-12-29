@@ -106,8 +106,9 @@ enum class ResolutionMode(val label: String, val height: Int? = null) {
     CUSTOM("Custom size"),
 }
 
-enum class QualityFlag { CRF, CQ, QSCALE, NONE }
-enum class PresetStyle { X264, NVENC, NONE }
+enum class CodecPlatform { ALL, DESKTOP, ANDROID }
+enum class QualityFlag { CRF, CQ, QVBR, ICQ, QSCALE, BITRATE, NONE }
+enum class PresetStyle { X264, NVENC, QSV, AMF, NONE }
 
 data class VideoCodecInfo(
     val id: String,
@@ -122,6 +123,7 @@ data class VideoCodecInfo(
     val supportsProfile: Boolean = false,
     val supportsLevel: Boolean = false,
     val supportsBitrate: Boolean = true,
+    val platform: CodecPlatform = CodecPlatform.ALL,
     val note: String = "",
 )
 
@@ -196,7 +198,8 @@ object VideoCodecCatalog {
             presetStyle = PresetStyle.NVENC,
             supportsPreset = true,
             supportsProfile = true,
-            note = "Fast hardware encoding on supported NVIDIA GPUs. Not available on Android.",
+            platform = CodecPlatform.DESKTOP,
+            note = "Fast hardware encoding on supported NVIDIA GPUs.",
         ),
         VideoCodecInfo(
             id = "hevc_nvenc",
@@ -208,7 +211,138 @@ object VideoCodecCatalog {
             presetStyle = PresetStyle.NVENC,
             supportsPreset = true,
             supportsProfile = true,
-            note = "Fast hardware HEVC on supported NVIDIA GPUs. Not available on Android.",
+            platform = CodecPlatform.DESKTOP,
+            note = "Fast hardware HEVC on supported NVIDIA GPUs.",
+        ),
+        VideoCodecInfo(
+            id = "av1_nvenc",
+            label = "AV1 (NVIDIA NVENC)",
+            qualityFlag = QualityFlag.CQ,
+            minQuality = 0,
+            maxQuality = 63,
+            defaultQuality = 32,
+            presetStyle = PresetStyle.NVENC,
+            supportsPreset = true,
+            platform = CodecPlatform.DESKTOP,
+            note = "Hardware AV1 encoding on supported NVIDIA GPUs.",
+        ),
+        VideoCodecInfo(
+            id = "h264_qsv",
+            label = "H.264 (Intel Quick Sync)",
+            qualityFlag = QualityFlag.ICQ,
+            minQuality = 1,
+            maxQuality = 51,
+            defaultQuality = 23,
+            presetStyle = PresetStyle.QSV,
+            supportsPreset = true,
+            supportsProfile = true,
+            platform = CodecPlatform.DESKTOP,
+            note = "Fast hardware encoding on supported Intel GPUs with Quick Sync Video.",
+        ),
+        VideoCodecInfo(
+            id = "hevc_qsv",
+            label = "H.265 (Intel Quick Sync)",
+            qualityFlag = QualityFlag.ICQ,
+            minQuality = 1,
+            maxQuality = 51,
+            defaultQuality = 28,
+            presetStyle = PresetStyle.QSV,
+            supportsPreset = true,
+            supportsProfile = true,
+            platform = CodecPlatform.DESKTOP,
+            note = "Hardware HEVC on supported Intel GPUs with Quick Sync Video.",
+        ),
+        VideoCodecInfo(
+            id = "av1_qsv",
+            label = "AV1 (Intel Quick Sync)",
+            qualityFlag = QualityFlag.ICQ,
+            minQuality = 1,
+            maxQuality = 51,
+            defaultQuality = 32,
+            presetStyle = PresetStyle.QSV,
+            supportsPreset = true,
+            platform = CodecPlatform.DESKTOP,
+            note = "Hardware AV1 on newer Intel GPUs with Quick Sync Video.",
+        ),
+        VideoCodecInfo(
+            id = "h264_amf",
+            label = "H.264 (AMD AMF)",
+            qualityFlag = QualityFlag.QVBR,
+            minQuality = 0,
+            maxQuality = 51,
+            defaultQuality = 23,
+            presetStyle = PresetStyle.AMF,
+            supportsPreset = true,
+            platform = CodecPlatform.DESKTOP,
+            note = "Fast hardware encoding on supported AMD GPUs with AMF.",
+        ),
+        VideoCodecInfo(
+            id = "hevc_amf",
+            label = "H.265 (AMD AMF)",
+            qualityFlag = QualityFlag.QVBR,
+            minQuality = 0,
+            maxQuality = 51,
+            defaultQuality = 28,
+            presetStyle = PresetStyle.AMF,
+            supportsPreset = true,
+            platform = CodecPlatform.DESKTOP,
+            note = "Hardware HEVC on supported AMD GPUs with AMF.",
+        ),
+        VideoCodecInfo(
+            id = "av1_amf",
+            label = "AV1 (AMD AMF)",
+            qualityFlag = QualityFlag.QVBR,
+            minQuality = 0,
+            maxQuality = 51,
+            defaultQuality = 32,
+            presetStyle = PresetStyle.AMF,
+            supportsPreset = true,
+            platform = CodecPlatform.DESKTOP,
+            note = "Hardware AV1 on supported AMD GPUs with AMF.",
+        ),
+        VideoCodecInfo(
+            id = "h264_mediacodec",
+            label = "H.264 (Android MediaCodec)",
+            qualityFlag = QualityFlag.BITRATE,
+            minQuality = 0,
+            maxQuality = 0,
+            defaultQuality = 0,
+            presetStyle = PresetStyle.NONE,
+            platform = CodecPlatform.ANDROID,
+            note = "Fast hardware encoding through Android MediaCodec. Set a bitrate; support varies by phone.",
+        ),
+        VideoCodecInfo(
+            id = "hevc_mediacodec",
+            label = "H.265 (Android MediaCodec)",
+            qualityFlag = QualityFlag.BITRATE,
+            minQuality = 0,
+            maxQuality = 0,
+            defaultQuality = 0,
+            presetStyle = PresetStyle.NONE,
+            platform = CodecPlatform.ANDROID,
+            note = "Hardware HEVC through Android MediaCodec. Set a bitrate; support varies by phone.",
+        ),
+        VideoCodecInfo(
+            id = "av1_mediacodec",
+            label = "AV1 (Android MediaCodec)",
+            qualityFlag = QualityFlag.BITRATE,
+            minQuality = 0,
+            maxQuality = 0,
+            defaultQuality = 0,
+            presetStyle = PresetStyle.NONE,
+            platform = CodecPlatform.ANDROID,
+            note = "Hardware AV1 through Android MediaCodec. Only newer phones have an AV1 encoder.",
+        ),
+        VideoCodecInfo(
+            id = "vp9_mediacodec",
+            label = "VP9 (Android MediaCodec)",
+            qualityFlag = QualityFlag.BITRATE,
+            minQuality = 0,
+            maxQuality = 0,
+            defaultQuality = 0,
+            presetStyle = PresetStyle.NONE,
+            platform = CodecPlatform.ANDROID,
+            note = "Hardware VP9 through Android MediaCodec. Set a bitrate; support varies by phone.",
         ),
         VideoCodecInfo(
             id = "mpeg4",
@@ -237,16 +371,22 @@ object VideoCodecCatalog {
 
     val x264Presets = listOf("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow")
     val nvencPresets = listOf("p1", "p2", "p3", "p4", "p5", "p6", "p7")
+    val qsvPresets = listOf("veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow")
+    val amfPresets = listOf("speed", "balanced", "quality", "high_quality")
 
     fun presetsFor(codecId: String): List<String> = when (byId(codecId).presetStyle) {
         PresetStyle.X264 -> x264Presets
         PresetStyle.NVENC -> nvencPresets
+        PresetStyle.QSV -> qsvPresets
+        PresetStyle.AMF -> amfPresets
         PresetStyle.NONE -> emptyList()
     }
 
     fun defaultPresetFor(codecId: String): String = when (byId(codecId).presetStyle) {
         PresetStyle.X264 -> "medium"
         PresetStyle.NVENC -> "p4"
+        PresetStyle.QSV -> "medium"
+        PresetStyle.AMF -> "balanced"
         PresetStyle.NONE -> ""
     }
 
@@ -256,12 +396,28 @@ object VideoCodecCatalog {
     val h264Levels = listOf("auto", "3.1", "4.0", "4.1", "4.2", "5.1")
 
     fun profilesFor(codecId: String): List<String> = when (codecId) {
-        "libx264", "h264_nvenc" -> h264Profiles
-        "libx265", "hevc_nvenc" -> hevcProfiles
+        "libx264", "h264_nvenc", "h264_qsv" -> h264Profiles
+        "libx265", "hevc_nvenc", "hevc_qsv" -> hevcProfiles
         else -> listOf("auto")
     }
 
     fun levelsFor(codecId: String): List<String> = if (codecId == "libx264") h264Levels else listOf("auto")
+
+    fun fitsContainer(codecId: String, containerId: String): Boolean {
+        val container = ContainerCatalog.byId(containerId)
+        if (container.audioOnly) return false
+        if (container.gif) return codecId == "gif"
+        return when (containerId) {
+            "webm" -> codecId in listOf("libvpx-vp9", "libvpx", "libaom-av1", "av1_nvenc", "av1_qsv", "av1_amf", "av1_mediacodec", "vp9_mediacodec")
+            "mp4", "mov" -> codecId in listOf(
+                "libx264", "libx265", "h264_nvenc", "hevc_nvenc", "av1_nvenc",
+                "h264_qsv", "hevc_qsv", "av1_qsv", "h264_amf", "hevc_amf", "av1_amf",
+                "h264_mediacodec", "hevc_mediacodec", "av1_mediacodec", "vp9_mediacodec",
+                "libaom-av1", "libvpx-vp9", "mpeg4",
+            )
+            else -> codecId != "gif"
+        }
+    }
 
     val pixelFormats = listOf("auto", "yuv420p", "yuv422p", "yuv444p", "yuv420p10le", "yuv422p10le", "yuv444p10le")
 }

@@ -440,7 +440,9 @@ private fun VideoSection(controller: AppController, state: StudioState, spec: Ff
                 modifier = Modifier.fillMaxWidth(),
             )
             SectionHint(codec.note)
-            if (codec.qualityFlag != com.praveen.ffmpegstudio.core.QualityFlag.NONE) {
+            val hasQuality = codec.qualityFlag != com.praveen.ffmpegstudio.core.QualityFlag.NONE &&
+                codec.qualityFlag != com.praveen.ffmpegstudio.core.QualityFlag.BITRATE
+            if (hasQuality) {
                 if (codec.supportsBitrate) {
                     ChoiceChipGroup {
                         RateControl.entries.forEach { mode ->
@@ -459,7 +461,10 @@ private fun VideoSection(controller: AppController, state: StudioState, spec: Ff
                         label = when (codec.qualityFlag) {
                             com.praveen.ffmpegstudio.core.QualityFlag.CRF -> "Quality (CRF)"
                             com.praveen.ffmpegstudio.core.QualityFlag.CQ -> "Quality (CQ)"
+                            com.praveen.ffmpegstudio.core.QualityFlag.QVBR -> "Quality (QVBR)"
+                            com.praveen.ffmpegstudio.core.QualityFlag.ICQ -> "Quality (ICQ)"
                             com.praveen.ffmpegstudio.core.QualityFlag.QSCALE -> "Quality (q)"
+                            com.praveen.ffmpegstudio.core.QualityFlag.BITRATE,
                             com.praveen.ffmpegstudio.core.QualityFlag.NONE -> "Quality"
                         },
                         valueText = "${spec.quality}",
@@ -469,6 +474,8 @@ private fun VideoSection(controller: AppController, state: StudioState, spec: Ff
                         supporting = Validation.describeQuality(codec),
                     )
                 }
+            } else if (codec.qualityFlag == com.praveen.ffmpegstudio.core.QualityFlag.BITRATE) {
+                BitrateFields(controller, spec)
             }
             if (codec.supportsPreset) {
                 StudioDropdown(
@@ -476,7 +483,7 @@ private fun VideoSection(controller: AppController, state: StudioState, spec: Ff
                     selectedId = spec.preset,
                     options = VideoCodecCatalog.presetsFor(codec.id).map { it to it },
                     onSelect = { value -> controller.updateFfmpeg { it.copy(preset = value) } },
-                    supportingText = "Faster presets finish sooner. Slower presets compress better at the same quality.",
+                    supportingText = "Presets trade encoding speed for compression. Slower or higher quality presets take longer and compress better.",
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -635,6 +642,7 @@ private fun changeVideoCodec(controller: AppController, id: String) {
                 ""
             },
             tune = if (info.supportsTune) current.tune else "none",
+            videoBitrate = if (info.qualityFlag == com.praveen.ffmpegstudio.core.QualityFlag.BITRATE && current.videoBitrate.isBlank()) "4M" else current.videoBitrate,
             profile = "auto",
             level = "auto",
         )
@@ -657,7 +665,8 @@ private fun videoSummary(spec: FfmpegSpec): String {
             val parts = mutableListOf<String>()
             parts += videoCodecLabel(codec.id)
             parts += when {
-                codec.qualityFlag == com.praveen.ffmpegstudio.core.QualityFlag.NONE -> "bitrate ${spec.videoBitrate}"
+                codec.qualityFlag == com.praveen.ffmpegstudio.core.QualityFlag.NONE ||
+                    codec.qualityFlag == com.praveen.ffmpegstudio.core.QualityFlag.BITRATE -> "bitrate ${spec.videoBitrate}"
                 spec.rateControl == RateControl.QUALITY -> "${codec.qualityFlag.name.lowercase()} ${spec.quality}"
                 else -> "bitrate ${spec.videoBitrate}"
             }

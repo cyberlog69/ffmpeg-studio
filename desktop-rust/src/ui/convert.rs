@@ -312,7 +312,8 @@ impl Studio {
                     self.change_video_codec(&chosen);
                 }
                 hint(ui, p, codec.note);
-                if codec.quality_flag != QualityFlag::None {
+                let has_quality = !matches!(codec.quality_flag, QualityFlag::None | QualityFlag::Bitrate);
+                if has_quality {
                     if codec.supports_bitrate {
                         ui.horizontal_wrapped(|ui| {
                             for mode in RateControl::ALL {
@@ -324,57 +325,15 @@ impl Studio {
                         });
                     }
                     if codec.supports_bitrate && self.ff.rate_control == RateControl::Bitrate {
-                        let mut v = self.ff.video_bitrate.clone();
-                        if text_field(
-                            ui,
-                            p,
-                            "video_bitrate",
-                            &mut v,
-                            "Video bitrate",
-                            "4M",
-                            Some("Target bitrate such as 800k, 4M or 6000000."),
-                            false,
-                            true,
-                        ) {
-                            self.ff.video_bitrate = v.trim().chars().take(12).collect();
-                            self.mark_dirty();
-                        }
-                        half_fields(ui, |ui, right| {
-                            if right {
-                                let mut v = self.ff.video_max_rate.clone();
-                                if text_field(ui, p, "vmax", &mut v, "Maximum bitrate", "Optional", None, false, true) {
-                                    self.ff.video_max_rate = v.trim().chars().take(12).collect();
-                                    self.mark_dirty();
-                                }
-                            } else {
-                                let mut v = self.ff.video_min_rate.clone();
-                                if text_field(ui, p, "vmin", &mut v, "Minimum bitrate", "Optional", None, false, true) {
-                                    self.ff.video_min_rate = v.trim().chars().take(12).collect();
-                                    self.mark_dirty();
-                                }
-                            }
-                        });
-                        let mut v = self.ff.video_buffer_size.clone();
-                        if text_field(
-                            ui,
-                            p,
-                            "vbuf",
-                            &mut v,
-                            "Buffer size",
-                            "Optional, for example 8M",
-                            Some("Set a buffer whenever you set a maximum bitrate so the encoder can smooth spikes."),
-                            false,
-                            true,
-                        ) {
-                            self.ff.video_buffer_size = v.trim().chars().take(12).collect();
-                            self.mark_dirty();
-                        }
+                        self.video_bitrate_fields(ui, p);
                     } else {
                         let label = match codec.quality_flag {
                             QualityFlag::Crf => "Quality (CRF)",
                             QualityFlag::Cq => "Quality (CQ)",
+                            QualityFlag::Qvbr => "Quality (QVBR)",
+                            QualityFlag::Icq => "Quality (ICQ)",
                             QualityFlag::Qscale => "Quality (q)",
-                            QualityFlag::None => "Quality",
+                            QualityFlag::Bitrate | QualityFlag::None => "Quality",
                         };
                         let value_text = self.ff.quality.to_string();
                         let supporting = describe_quality(&codec);
@@ -392,6 +351,8 @@ impl Studio {
                             self.mark_dirty();
                         }
                     }
+                } else if codec.quality_flag == QualityFlag::Bitrate {
+                    self.video_bitrate_fields(ui, p);
                 }
                 if codec.supports_preset {
                     let options: Vec<(String, String)> =
@@ -403,7 +364,7 @@ impl Studio {
                         "Encoder preset",
                         &self.ff.preset,
                         &options,
-                        Some("Faster presets finish sooner. Slower presets compress better at the same quality."),
+                        Some("Presets trade encoding speed for compression. Slower or higher quality presets take longer and compress better."),
                         true,
                     ) {
                         self.ff.preset = chosen;
@@ -557,6 +518,54 @@ impl Studio {
             }
         });
         self.sections.c_video = open;
+    }
+
+    fn video_bitrate_fields(&mut self, ui: &mut Ui, p: &Palette) {
+        let mut v = self.ff.video_bitrate.clone();
+        if text_field(
+            ui,
+            p,
+            "video_bitrate",
+            &mut v,
+            "Video bitrate",
+            "4M",
+            Some("Target bitrate such as 800k, 4M or 6000000."),
+            false,
+            true,
+        ) {
+            self.ff.video_bitrate = v.trim().chars().take(12).collect();
+            self.mark_dirty();
+        }
+        half_fields(ui, |ui, right| {
+            if right {
+                let mut v = self.ff.video_max_rate.clone();
+                if text_field(ui, p, "vmax", &mut v, "Maximum bitrate", "Optional", None, false, true) {
+                    self.ff.video_max_rate = v.trim().chars().take(12).collect();
+                    self.mark_dirty();
+                }
+            } else {
+                let mut v = self.ff.video_min_rate.clone();
+                if text_field(ui, p, "vmin", &mut v, "Minimum bitrate", "Optional", None, false, true) {
+                    self.ff.video_min_rate = v.trim().chars().take(12).collect();
+                    self.mark_dirty();
+                }
+            }
+        });
+        let mut v = self.ff.video_buffer_size.clone();
+        if text_field(
+            ui,
+            p,
+            "vbuf",
+            &mut v,
+            "Buffer size",
+            "Optional, for example 8M",
+            Some("Set a buffer whenever you set a maximum bitrate so the encoder can smooth spikes."),
+            false,
+            true,
+        ) {
+            self.ff.video_buffer_size = v.trim().chars().take(12).collect();
+            self.mark_dirty();
+        }
     }
 
     fn audio_section(&mut self, ui: &mut Ui, p: &Palette) {
@@ -1194,7 +1203,7 @@ fn video_summary(spec: &FfmpegSpec) -> String {
             let mut parts: Vec<String> = Vec::new();
             parts.push(video_codec_short(codec.id).to_string());
             parts.push(match codec.quality_flag {
-                QualityFlag::None => format!("bitrate {}", spec.video_bitrate),
+                QualityFlag::None | QualityFlag::Bitrate => format!("bitrate {}", spec.video_bitrate),
                 _ if spec.rate_control == RateControl::Quality => {
                     format!("{} {}", quality_name(codec.quality_flag), spec.quality)
                 }
@@ -1218,8 +1227,10 @@ fn quality_name(flag: QualityFlag) -> &'static str {
     match flag {
         QualityFlag::Crf => "crf",
         QualityFlag::Cq => "cq",
+        QualityFlag::Qvbr => "qvbr",
+        QualityFlag::Icq => "icq",
         QualityFlag::Qscale => "q",
-        QualityFlag::None => "bitrate",
+        QualityFlag::Bitrate | QualityFlag::None => "bitrate",
     }
 }
 
