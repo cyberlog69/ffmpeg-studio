@@ -469,6 +469,7 @@ pub struct YtDlpSpec {
     pub audio_quality: i32,
     pub output_dir: String,
     pub output_template: String,
+    pub smart_naming_preset: Option<i32>, // 0=Video Title, 1=Title+Channel, 2=ID+Title
     pub playlist: bool,
     pub playlist_items: String,
     pub subtitles: bool,
@@ -495,7 +496,8 @@ impl Default for YtDlpSpec {
             url: String::new(), mode: DownloadMode::VideoAudio, quality: "best".into(), format_id: String::new(),
             format_has_video: false, format_needs_audio: false, custom_format: String::new(),
             merge_container: "mp4".into(), audio_format: "mp3".into(), audio_quality: 0, output_dir: String::new(),
-            output_template: "%(title).120B [%(id)s].%(ext)s".into(), playlist: false, playlist_items: String::new(),
+            output_template: "%(title).120B [%(id)s].%(ext)s".into(), smart_naming_preset: None,
+            playlist: false, playlist_items: String::new(),
             subtitles: false, auto_subtitles: false, subtitle_langs: "en".into(), embed_subtitles: false,
             embed_thumbnail: false, embed_metadata: false, write_thumbnail: false, write_description: false,
             write_info_json: false, restrict_filenames: false, concurrent_fragments: 4, retries: 10,

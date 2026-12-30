@@ -593,6 +593,8 @@ impl Studio {
             next.format_needs_audio = false;
             self.lookup_generation += 1;
             self.info = InfoState::Idle;
+            // Auto-smart-name: when URL changes, set smart default template
+            next.output_template = "%(title).120B [%(id)s].%(ext)s".into();
         }
         self.yt = next;
         self.dirty = true;
