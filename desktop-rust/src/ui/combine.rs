@@ -83,8 +83,6 @@ impl Studio {
                         for (idx, path) in inputs.iter().enumerate() {
                             combine_input_row(ui, p, idx, inputs.len(), path);
                         }
-                        // Drag source tracking
-                        egui::DragSource::new(ui.ctx(), egui::DragKind::none());
                     });
                 // Row buttons write their intent to egui temp state, so apply it after the loop.
                 let pending_id = egui::Id::new("combine_row_action");
@@ -101,7 +99,7 @@ impl Studio {
                     if ui.button("Aa").on_hover_text("Auto-sort by name").clicked() {
                         self.sort_combine_inputs();
                     }
-                    if secondary_button(ui, p, "Clear all", Some(ICON_DELETE), true, p.error) {
+                    if secondary_button(ui, p, "Clear all", Some(ICON_DELETE), true) {
                         self.clear_combine_inputs();
                     }
                 });
