@@ -3,4 +3,5 @@
 -keep class com.fasterxml.jackson.** { *; }
 -dontwarn com.fasterxml.jackson.**
 -dontwarn org.apache.commons.**
+-dontwarn com.yausername.youtubedl_android.YoutubeDLException
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod

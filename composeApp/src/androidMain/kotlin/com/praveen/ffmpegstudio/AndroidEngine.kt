@@ -2,7 +2,6 @@ package com.praveen.ffmpegstudio
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
@@ -130,12 +129,17 @@ class AndroidEngine(context: Context) : Engine {
     private fun ffmpegLibsDir(): File =
         File(File(appContext.noBackupFilesDir, "youtubedl-android${File.separator}packages${File.separator}ffmpeg"), "usr${File.separator}lib")
 
+    /**
+     * Versioned library names (.so.1/.so.3) cannot be shipped through jniLibs, so the
+     * bundled copies use plain names there and are renamed when copied beside the
+     * extracted ffmpeg libraries.
+     */
     private val bundledRuntimeLibs = listOf(
-        "libc++_shared.so",
-        "libcrypto.so.3",
-        "libexpat.so.1",
-        "libandroid-posix-semaphore.so",
-        "libandroid-support.so",
+        "libcxx_shared_bundled.so" to "libc++_shared.so",
+        "libcrypto_bundled.so" to "libcrypto.so.3",
+        "libexpat_bundled.so" to "libexpat.so.1",
+        "libandroid_posix_semaphore_bundled.so" to "libandroid-posix-semaphore.so",
+        "libandroid_support_bundled.so" to "libandroid-support.so",
     )
 
     @Synchronized
@@ -146,9 +150,9 @@ class AndroidEngine(context: Context) : Engine {
 
     /**
      * The youtubedl-android ffmpeg package does not ship every library its binaries
-     * link against (libc++_shared.so, libcrypto.so.3, libexpat.so.1). The APK bundles
-     * them as assets; copy them beside the extracted ffmpeg libraries so the dynamic
-     * linker finds them.
+     * link against (libc++_shared.so, libcrypto.so.3, libexpat.so.1). The APK packages
+     * them per ABI as jniLibs; copy them beside the extracted ffmpeg libraries so the
+     * dynamic linker finds them.
      */
     private fun installBundledRuntimeLibs() {
         val libsDir = ffmpegLibsDir()
@@ -160,30 +164,27 @@ class AndroidEngine(context: Context) : Engine {
         val installed = stamp.isNotBlank() &&
             marker.isFile &&
             marker.readText().trim() == stamp &&
-            bundledRuntimeLibs.all { File(libsDir, it).isFile }
+            bundledRuntimeLibs.all { (_, targetName) -> File(libsDir, targetName).isFile }
         if (installed) return
 
-        val abi = Build.SUPPORTED_ABIS.firstOrNull { candidate ->
-            runCatching { appContext.assets.list("native-libs/$candidate")?.isNotEmpty() == true }.getOrDefault(false)
-        }
-        if (abi != null) {
-            for (name in bundledRuntimeLibs) {
-                val target = File(libsDir, name)
-                val temp = File(libsDir, "$name.tmp")
-                runCatching {
-                    appContext.assets.open("native-libs/$abi/$name").use { input ->
-                        temp.outputStream().use { output -> input.copyTo(output) }
-                    }
-                    if (target.exists()) target.delete()
-                    if (!temp.renameTo(target)) {
-                        temp.copyTo(target, overwrite = true)
-                        temp.delete()
-                    }
-                    target.setExecutable(true, false)
+        for ((packagedName, targetName) in bundledRuntimeLibs) {
+            val source = File(nativeDir(), packagedName)
+            if (!source.isFile) continue
+            val target = File(libsDir, targetName)
+            val temp = File(libsDir, "$targetName.tmp")
+            runCatching {
+                source.inputStream().use { input ->
+                    temp.outputStream().use { output -> input.copyTo(output) }
                 }
+                if (target.exists()) target.delete()
+                if (!temp.renameTo(target)) {
+                    temp.copyTo(target, overwrite = true)
+                    temp.delete()
+                }
+                target.setExecutable(true, false)
             }
         }
-        if (bundledRuntimeLibs.all { File(libsDir, it).isFile }) {
+        if (bundledRuntimeLibs.all { (_, targetName) -> File(libsDir, targetName).isFile }) {
             runCatching { marker.writeText(stamp) }
         }
     }
