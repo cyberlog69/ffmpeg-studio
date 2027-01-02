@@ -130,7 +130,13 @@ class AndroidEngine(context: Context) : Engine {
     private fun ffmpegLibsDir(): File =
         File(File(appContext.noBackupFilesDir, "youtubedl-android${File.separator}packages${File.separator}ffmpeg"), "usr${File.separator}lib")
 
-    private val bundledRuntimeLibs = listOf("libc++_shared.so", "libcrypto.so.3", "libexpat.so.1")
+    private val bundledRuntimeLibs = listOf(
+        "libc++_shared.so",
+        "libcrypto.so.3",
+        "libexpat.so.1",
+        "libandroid-posix-semaphore.so",
+        "libandroid-support.so",
+    )
 
     @Synchronized
     private fun ensureFfmpeg() {
