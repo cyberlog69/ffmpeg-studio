@@ -51,6 +51,7 @@ data class StudioState(
     val tab: AppTab = AppTab.CONVERT,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
+    val keepScreenOn: Boolean = false,
     val ffmpegSpec: FfmpegSpec = FfmpegSpec(),
     val combineSpec: CombineSpec = CombineSpec(),
     val splitSpec: SplitSpec = SplitSpec(),
@@ -86,6 +87,7 @@ class AppController(
         val savedTheme = runCatching { ThemeMode.valueOf(store.getString(KEY_THEME, ThemeMode.SYSTEM.name)) }
             .getOrDefault(ThemeMode.SYSTEM)
         val savedDynamic = store.getBoolean(KEY_DYNAMIC, engine.supportsDynamicColor) && engine.supportsDynamicColor
+        val savedKeepScreenOn = store.getBoolean(KEY_KEEP_SCREEN_ON, false)
         val savedFfmpeg = store.getString(KEY_FFMPEG).takeIf { it.isNotBlank() }
             ?.let { text -> runCatching { json.decodeFromString<FfmpegSpec>(text) }.getOrNull() }
             ?: FfmpegSpec()
@@ -105,6 +107,7 @@ class AppController(
         _state.value = StudioState(
             themeMode = savedTheme,
             dynamicColor = savedDynamic,
+            keepScreenOn = savedKeepScreenOn,
             ffmpegSpec = ffmpeg,
             combineSpec = combine,
             splitSpec = split,
@@ -140,6 +143,11 @@ class AppController(
         if (!engine.supportsDynamicColor) return
         store.putBoolean(KEY_DYNAMIC, enabled)
         _state.value = _state.value.copy(dynamicColor = enabled)
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        store.putBoolean(KEY_KEEP_SCREEN_ON, enabled)
+        _state.value = _state.value.copy(keepScreenOn = enabled)
     }
 
     // ---------------------------------------------------------------- convert options
@@ -809,6 +817,7 @@ class AppController(
         private const val MAX_LOG_LINES = 900
         private const val KEY_THEME = "theme.mode"
         private const val KEY_DYNAMIC = "theme.dynamic"
+        private const val KEY_KEEP_SCREEN_ON = "jobs.keepScreenOn"
         private const val KEY_FFMPEG = "spec.ffmpeg"
         private const val KEY_COMBINE = "spec.combine"
         private const val KEY_SPLIT = "spec.split"

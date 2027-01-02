@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
@@ -71,6 +72,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AppearanceCard(controller, state)
+            JobsCard(controller, state)
             OutputCard(controller, state, actions, onNotice)
             ToolsCard(controller, state)
             DeviceCard(controller)
@@ -145,6 +147,22 @@ private fun ThemeOptionRow(mode: ThemeMode, selected: Boolean, onSelect: () -> U
                 color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Composable
+private fun JobsCard(controller: AppController, state: StudioState) {
+    StudioCard(Modifier.fillMaxWidth()) {
+        CardTitle(Icons.Rounded.Notifications, "Jobs")
+        SectionHint("Running conversions, combines and splits report progress in the notification panel.")
+        CheckRow(
+            title = "Keep screen on",
+            subtitle = "Prevent the display from turning off while a job is in progress.",
+            checked = state.keepScreenOn,
+            onCheckedChange = { controller.setKeepScreenOn(it) },
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SectionHint("On Android 13 and later, allow notifications when asked so job progress can appear in the panel.")
     }
 }
 

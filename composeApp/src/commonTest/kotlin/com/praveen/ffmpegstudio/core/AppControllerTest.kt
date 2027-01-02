@@ -99,6 +99,19 @@ class AppControllerTest {
     }
 
     @Test
+    fun keepScreenOnPreferencePersists() {
+        val h = readyHarness()
+        try {
+            assertFalse(h.controller.state.value.keepScreenOn)
+            h.controller.setKeepScreenOn(true)
+            assertTrue(h.controller.state.value.keepScreenOn)
+            assertTrue(h.store.getBoolean("jobs.keepScreenOn", false))
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
     fun refreshToolsPublishesReadyStatus() {
         val h = readyHarness()
         try {
