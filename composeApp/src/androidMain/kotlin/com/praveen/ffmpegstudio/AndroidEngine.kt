@@ -132,18 +132,33 @@ class AndroidEngine(context: Context) : Engine {
     @Synchronized
     private fun ensureFfmpeg() {
         FFmpeg.init(appContext)
+        installCxxRuntime()
+    }
+
+    /**
+     * The youtubedl-android ffmpeg package ships librubberband.so which links against
+     * libc++_shared.so, but the package does not include it. The APK bundles
+     * libc++_shared.so in jniLibs, so copy it next to the extracted ffmpeg libraries.
+     */
+    private fun installCxxRuntime() {
+        val source = File(nativeDir(), "libc++_shared.so")
+        if (!source.isFile) return
+        val libsDir = ffmpegLibsDir()
+        if (!libsDir.isDirectory && !libsDir.mkdirs()) return
+        val target = File(libsDir, "libc++_shared.so")
+        if (target.isFile && target.length() == source.length()) return
+        runCatching {
+            source.inputStream().use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+            target.setExecutable(true, false)
+        }
     }
 
     private fun applyBinaryEnvironment(builder: ProcessBuilder) {
         val existing = System.getenv("LD_LIBRARY_PATH").orEmpty()
-        // Prepend NDK library path so linker finds libc++_shared.so
-        // needed by libffmpeg.so and librubberband.so (youtubedl-android packages)
-        val nativeDirPath = nativeDir().absolutePath
-        val ndkLibPath = "/data/app/~~native~~/lib/arm64".takeIf { it.isNotBlank() } ?: ""
         val libPath = listOf(
-            ndkLibPath,
-            nativeDirPath,
-            "/data/data/com.praveen.ffmpegstudio.debug/no_backup/youtubedl-android/packages/ffmpeg/usr/lib",
+            nativeDir().absolutePath,
             ffmpegLibsDir().absolutePath,
             existing
         )

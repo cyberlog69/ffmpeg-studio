@@ -95,6 +95,12 @@ android {
         buildConfig = true
     }
 
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDir("src/androidMain/jniLibs")
+        }
+    }
+
     packaging {
         resources {
             excludes += setOf(
