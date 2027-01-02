@@ -2,6 +2,7 @@ package com.praveen.ffmpegstudio
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
@@ -129,29 +130,55 @@ class AndroidEngine(context: Context) : Engine {
     private fun ffmpegLibsDir(): File =
         File(File(appContext.noBackupFilesDir, "youtubedl-android${File.separator}packages${File.separator}ffmpeg"), "usr${File.separator}lib")
 
+    private val bundledRuntimeLibs = listOf("libc++_shared.so", "libcrypto.so.3", "libexpat.so.1")
+
     @Synchronized
     private fun ensureFfmpeg() {
         FFmpeg.init(appContext)
-        installCxxRuntime()
+        installBundledRuntimeLibs()
     }
 
     /**
-     * The youtubedl-android ffmpeg package ships librubberband.so which links against
-     * libc++_shared.so, but the package does not include it. The APK bundles
-     * libc++_shared.so in jniLibs, so copy it next to the extracted ffmpeg libraries.
+     * The youtubedl-android ffmpeg package does not ship every library its binaries
+     * link against (libc++_shared.so, libcrypto.so.3, libexpat.so.1). The APK bundles
+     * them as assets; copy them beside the extracted ffmpeg libraries so the dynamic
+     * linker finds them.
      */
-    private fun installCxxRuntime() {
-        val source = File(nativeDir(), "libc++_shared.so")
-        if (!source.isFile) return
+    private fun installBundledRuntimeLibs() {
         val libsDir = ffmpegLibsDir()
         if (!libsDir.isDirectory && !libsDir.mkdirs()) return
-        val target = File(libsDir, "libc++_shared.so")
-        if (target.isFile && target.length() == source.length()) return
-        runCatching {
-            source.inputStream().use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
+        val marker = File(libsDir, ".runtime-libs")
+        val stamp = runCatching {
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0).lastUpdateTime.toString()
+        }.getOrDefault("")
+        val installed = stamp.isNotBlank() &&
+            marker.isFile &&
+            marker.readText().trim() == stamp &&
+            bundledRuntimeLibs.all { File(libsDir, it).isFile }
+        if (installed) return
+
+        val abi = Build.SUPPORTED_ABIS.firstOrNull { candidate ->
+            runCatching { appContext.assets.list("native-libs/$candidate")?.isNotEmpty() == true }.getOrDefault(false)
+        }
+        if (abi != null) {
+            for (name in bundledRuntimeLibs) {
+                val target = File(libsDir, name)
+                val temp = File(libsDir, "$name.tmp")
+                runCatching {
+                    appContext.assets.open("native-libs/$abi/$name").use { input ->
+                        temp.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    if (target.exists()) target.delete()
+                    if (!temp.renameTo(target)) {
+                        temp.copyTo(target, overwrite = true)
+                        temp.delete()
+                    }
+                    target.setExecutable(true, false)
+                }
             }
-            target.setExecutable(true, false)
+        }
+        if (bundledRuntimeLibs.all { File(libsDir, it).isFile }) {
+            runCatching { marker.writeText(stamp) }
         }
     }
 
