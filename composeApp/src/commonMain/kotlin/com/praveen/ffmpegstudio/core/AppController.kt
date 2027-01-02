@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.math.max
@@ -18,12 +19,14 @@ enum class AppTab(val label: String, val title: String) {
     SETTINGS("Settings", "Settings"),
 }
 
+@Serializable
 enum class JobKind(val label: String) {
     FFMPEG("Convert"),
     COMBINE("Combine"),
     SPLIT("Split"),
 }
 
+@Serializable
 enum class JobStatus(val label: String) {
     RUNNING("Running"),
     SUCCEEDED("Done"),
@@ -31,6 +34,7 @@ enum class JobStatus(val label: String) {
     CANCELLED("Cancelled"),
 }
 
+@Serializable
 data class JobRecord(
     val id: String,
     val kind: JobKind,
@@ -97,6 +101,23 @@ class AppController(
         val savedSplit = store.getString(KEY_SPLIT).takeIf { it.isNotBlank() }
             ?.let { text -> runCatching { json.decodeFromString<SplitSpec>(text) }.getOrNull() }
             ?: SplitSpec()
+        val savedJobs = store.getString(KEY_JOBS).takeIf { it.isNotBlank() }
+            ?.let { text -> runCatching { json.decodeFromString<List<JobRecord>>(text) }.getOrNull() }
+            .orEmpty()
+            .map { job ->
+                if (job.status == JobStatus.RUNNING) {
+                    job.copy(
+                        status = JobStatus.FAILED,
+                        progressText = "Interrupted",
+                        error = job.error ?: "The app closed before this job finished.",
+                        cancelRequested = false,
+                        log = (job.log + "Interrupted when the app closed.").takeLast(MAX_LOG_LINES),
+                    )
+                } else {
+                    job
+                }
+            }
+        jobCounter = savedJobs.mapNotNull { it.id.removePrefix("job-").toIntOrNull() }.maxOrNull() ?: 0
         val defaultDir = engine.defaultOutputDir()
         val dir = store.getString(KEY_OUTPUT_DIR).ifBlank { defaultDir }
         val dirLabel = store.getString(KEY_OUTPUT_LABEL).ifBlank { engine.displayNameFor(dir) }
@@ -115,6 +136,8 @@ class AppController(
             outputDirLabel = dirLabel,
             inputFile = ffmpeg.input.takeIf { it.isNotBlank() }?.let { PickedFile(engine.displayNameFor(it), it) },
             watermarkFile = ffmpeg.watermarkPath.takeIf { it.isNotBlank() }?.let { PickedFile(engine.displayNameFor(it), it) },
+            jobs = savedJobs,
+            expandedJobId = null,
         )
         refreshTools()
     }
@@ -333,6 +356,7 @@ class AppController(
             expandedJobId = jobId,
             tab = AppTab.ACTIVITY,
         )
+        persistJobs()
 
         scope.launch {
             try {
@@ -425,6 +449,7 @@ class AppController(
             expandedJobId = jobId,
             tab = AppTab.ACTIVITY,
         )
+        persistJobs()
 
         scope.launch {
             try {
@@ -610,6 +635,7 @@ class AppController(
             expandedJobId = jobId,
             tab = AppTab.ACTIVITY,
         )
+        persistJobs()
 
         scope.launch {
             try {
@@ -691,6 +717,7 @@ class AppController(
                 finishedLabel = clockLabel(),
             )
         }
+        persistJobs()
     }
 
     private fun finishJobException(jobId: String, t: Throwable) {
@@ -706,12 +733,14 @@ class AppController(
                 finishedLabel = clockLabel(),
             )
         }
+        persistJobs()
     }
 
     fun cancelJob(jobId: String) {
         val job = _state.value.jobs.firstOrNull { it.id == jobId } ?: return
         if (job.status != JobStatus.RUNNING) return
         updateJob(jobId) { it.copy(cancelRequested = true, progressText = "Stopping...") }
+        persistJobs()
         val stopped = engine.cancel(jobId)
         if (!stopped) {
             // The process may have already exited between the click and cancel().
@@ -740,6 +769,7 @@ class AppController(
             jobs = jobs,
             expandedJobId = if (current.expandedJobId == jobId) jobs.firstOrNull()?.id else current.expandedJobId,
         )
+        persistJobs()
     }
 
     fun clearFinishedJobs() {
@@ -749,6 +779,20 @@ class AppController(
             jobs = jobs,
             expandedJobId = current.expandedJobId?.takeIf { id -> jobs.any { it.id == id } } ?: jobs.firstOrNull()?.id,
         )
+        persistJobs()
+    }
+
+    private fun persistJobs() {
+        val jobs = _state.value.jobs.take(PERSIST_MAX_JOBS).map { job ->
+            if (job.log.size > PERSIST_MAX_LOG_LINES || job.log.any { it.length > PERSIST_MAX_LOG_LINE_CHARS }) {
+                job.copy(
+                    log = job.log.takeLast(PERSIST_MAX_LOG_LINES).map { it.take(PERSIST_MAX_LOG_LINE_CHARS) },
+                )
+            } else {
+                job
+            }
+        }
+        store.putString(KEY_JOBS, json.encodeToString(jobs))
     }
 
     // ---------------------------------------------------------------- output folder and tools
@@ -815,6 +859,10 @@ class AppController(
 
     companion object {
         private const val MAX_LOG_LINES = 900
+        private const val PERSIST_MAX_JOBS = 50
+        private const val PERSIST_MAX_LOG_LINES = 120
+        private const val PERSIST_MAX_LOG_LINE_CHARS = 400
+        private const val KEY_JOBS = "jobs.history"
         private const val KEY_THEME = "theme.mode"
         private const val KEY_DYNAMIC = "theme.dynamic"
         private const val KEY_KEEP_SCREEN_ON = "jobs.keepScreenOn"

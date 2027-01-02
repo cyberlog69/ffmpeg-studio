@@ -111,7 +111,7 @@ private fun tabSubtitle(tab: AppTab): String = when (tab) {
     AppTab.CONVERT -> "Trim, convert and re-encode with FFmpeg."
     AppTab.COMBINE -> "Join several files into one, end to end."
     AppTab.SPLIT -> "Cut one file into segments or custom ranges."
-    AppTab.ACTIVITY -> "Every conversion, combine, split from this session."
+    AppTab.ACTIVITY -> "Every conversion, combine and split you have run."
     AppTab.SETTINGS -> "Tools, appearance and where finished files land."
 }
 

@@ -112,6 +112,74 @@ class AppControllerTest {
     }
 
     @Test
+    fun jobHistoryPersistsAcrossControllers() {
+        val h = readyHarness()
+        try {
+            h.controller.setInputPath("in.mp4")
+            h.controller.startFfmpeg()
+            runBlocking {
+                withTimeout(4000) {
+                    h.controller.state.first { s -> s.jobs.isNotEmpty() && s.jobs.first().status == JobStatus.SUCCEEDED }
+                }
+            }
+            val finished = h.controller.state.value.jobs.first()
+
+            val secondScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val second = AppController(FakeEngine(), h.store, secondScope)
+                runBlocking { withTimeout(3000) { second.state.first { !it.tools.loading } } }
+                val restored = second.state.value.jobs
+                assertEquals(1, restored.size)
+                assertEquals(finished.id, restored.first().id)
+                assertEquals(JobStatus.SUCCEEDED, restored.first().status)
+                assertEquals(JobKind.FFMPEG, restored.first().kind)
+                assertEquals(finished.title, restored.first().title)
+                assertEquals(finished.outputPaths, restored.first().outputPaths)
+                assertEquals(finished.command, restored.first().command)
+                second.setInputPath("in.mp4")
+                second.startFfmpeg()
+                runBlocking {
+                    withTimeout(4000) {
+                        second.state.first { s -> s.jobs.size == 2 && s.jobs.first().status == JobStatus.SUCCEEDED }
+                    }
+                }
+                assertTrue(second.state.value.jobs.map { it.id }.distinct().size == 2)
+            } finally {
+                secondScope.cancel()
+            }
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun runningJobRestoredAsInterrupted() {
+        val h = readyHarness()
+        try {
+            h.engine.holdFfmpeg = true
+            h.controller.setInputPath("in.mp4")
+            h.controller.startFfmpeg()
+            val running = runBlocking {
+                withTimeout(3000) { h.controller.state.first { s -> s.jobs.isNotEmpty() && s.jobs.first().status == JobStatus.RUNNING } }
+            }
+            val secondScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val second = AppController(FakeEngine(), h.store, secondScope)
+                runBlocking { withTimeout(3000) { second.state.first { !it.tools.loading } } }
+                val restored = second.state.value.jobs.single()
+                assertEquals(running.jobs.single().id, restored.id)
+                assertEquals(JobStatus.FAILED, restored.status)
+                assertEquals("Interrupted", restored.progressText)
+            } finally {
+                h.controller.cancelJob(running.jobs.single().id)
+                secondScope.cancel()
+            }
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
     fun refreshToolsPublishesReadyStatus() {
         val h = readyHarness()
         try {
