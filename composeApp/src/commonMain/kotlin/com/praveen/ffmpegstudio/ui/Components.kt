@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,8 +74,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -131,27 +135,52 @@ fun Modifier.focusOutline(
         }
 }
 
-/** Product mark placeholder: a serif "FS" monogram on the copper accent. */
+/** FFmpeg Studio brand mark: a film frame and play triangle on a copper tile. */
 @Composable
-fun Monogram(size: Dp = 44.dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * 0.28f))
-            .background(MaterialTheme.colorScheme.primary),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "FS",
-            color = MaterialTheme.colorScheme.onPrimary,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.36f).sp,
-                lineHeight = (size.value * 0.42f).sp,
-                letterSpacing = 0.5.sp,
-            ),
+fun BrandMark(size: Dp = 44.dp, modifier: Modifier = Modifier) {
+    val tile = MaterialTheme.colorScheme.primary
+    val glyph = MaterialTheme.colorScheme.onPrimary
+    val playPoints = floatArrayOf(
+        50.91f, 45.78f, 49.99f, 45.32f, 49.20f, 45.07f, 48.53f, 45.03f, 47.98f, 45.20f,
+        47.55f, 45.59f, 47.24f, 46.19f, 47.06f, 47.00f, 47.00f, 48.03f, 47.00f, 59.97f,
+        47.06f, 61.00f, 47.24f, 61.81f, 47.55f, 62.41f, 47.98f, 62.80f, 48.53f, 62.97f,
+        49.20f, 62.93f, 49.99f, 62.68f, 50.91f, 62.22f, 61.15f, 56.25f, 61.99f, 55.68f,
+        62.59f, 55.12f, 62.95f, 54.56f, 63.08f, 54.00f, 62.95f, 53.44f, 62.59f, 52.88f,
+        61.99f, 52.32f, 61.15f, 51.75f,
+    )
+    Canvas(modifier.size(size)) {
+        val k = this.size.minDimension / 108f
+        drawRoundRect(
+            color = tile,
+            size = Size(108f * k, 108f * k),
+            cornerRadius = CornerRadius(27f * k, 27f * k),
         )
+        drawRoundRect(
+            color = glyph,
+            topLeft = Offset(27f * k, 35f * k),
+            size = Size(54f * k, 38f * k),
+            cornerRadius = CornerRadius(6f * k, 6f * k),
+        )
+        for (row in floatArrayOf(40.5f, 51f, 61.5f)) {
+            for (col in floatArrayOf(31f, 73.5f)) {
+                drawRoundRect(
+                    color = tile,
+                    topLeft = Offset(col * k, row * k),
+                    size = Size(3.5f * k, 6f * k),
+                    cornerRadius = CornerRadius(1f * k, 1f * k),
+                )
+            }
+        }
+        val play = Path().apply {
+            moveTo(playPoints[0] * k, playPoints[1] * k)
+            var i = 2
+            while (i < playPoints.size) {
+                lineTo(playPoints[i] * k, playPoints[i + 1] * k)
+                i += 2
+            }
+            close()
+        }
+        drawPath(play, tile)
     }
 }
 

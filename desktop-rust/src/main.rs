@@ -14,6 +14,11 @@ fn main() -> eframe::Result {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("FFmpeg Studio")
             .with_app_id("ffmpeg-studio")
+            .with_icon(eframe::egui::IconData {
+                rgba: include_bytes!("../assets/icon_128.rgba").to_vec(),
+                width: 128,
+                height: 128,
+            })
             .with_inner_size([1080.0, 660.0])
             .with_min_inner_size([520.0, 400.0])
             .with_maximized(true),

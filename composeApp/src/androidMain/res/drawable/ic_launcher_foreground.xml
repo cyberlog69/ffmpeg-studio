@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Placeholder mark until a final brand icon is supplied: a paper play head inside a film frame. -->
+<!-- FFmpeg Studio brand mark: film frame with play triangle, safe zone 66dp. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,11 +7,11 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#FBF5EA"
-        android:pathData="M34,34 L74,34 A4,4 0 0 1 78,38 L78,70 A4,4 0 0 1 74,74 L34,74 A4,4 0 0 1 30,70 L30,38 A4,4 0 0 1 34,34 Z" />
+        android:pathData="M33,35 H75 A6,6 0 0 1 81,41 V67 A6,6 0 0 1 75,73 H33 A6,6 0 0 1 27,67 V41 A6,6 0 0 1 33,35 Z" />
     <path
         android:fillColor="#8A4B1E"
-        android:pathData="M47,43 L67,54 L47,65 Z" />
+        android:pathData="M32,40.5 H33.5 A1,1 0 0 1 34.5,41.5 V45.5 A1,1 0 0 1 33.5,46.5 H32 A1,1 0 0 1 31,45.5 V41.5 A1,1 0 0 1 32,40.5 Z M74.5,40.5 H76 A1,1 0 0 1 77,41.5 V45.5 A1,1 0 0 1 76,46.5 H74.5 A1,1 0 0 1 73.5,45.5 V41.5 A1,1 0 0 1 74.5,40.5 Z M32,51 H33.5 A1,1 0 0 1 34.5,52 V56 A1,1 0 0 1 33.5,57 H32 A1,1 0 0 1 31,56 V52 A1,1 0 0 1 32,51 Z M74.5,51 H76 A1,1 0 0 1 77,52 V56 A1,1 0 0 1 76,57 H74.5 A1,1 0 0 1 73.5,56 V52 A1,1 0 0 1 74.5,51 Z M32,61.5 H33.5 A1,1 0 0 1 34.5,62.5 V66.5 A1,1 0 0 1 33.5,67.5 H32 A1,1 0 0 1 31,66.5 V62.5 A1,1 0 0 1 32,61.5 Z M74.5,61.5 H76 A1,1 0 0 1 77,62.5 V66.5 A1,1 0 0 1 76,67.5 H74.5 A1,1 0 0 1 73.5,66.5 V62.5 A1,1 0 0 1 74.5,61.5 Z" />
     <path
         android:fillColor="#8A4B1E"
-        android:pathData="M35,40 L39,40 L39,44 L35,44 Z M35,52 L39,52 L39,56 L35,56 Z M35,64 L39,64 L39,68 L35,68 Z M69,40 L73,40 L73,44 L69,44 Z M69,52 L73,52 L73,56 L69,56 Z M69,64 L73,64 L73,68 L69,68 Z" />
+        android:pathData="M50.91,45.78 L49.99,45.32 L49.20,45.07 L48.53,45.03 L47.98,45.20 L47.55,45.59 L47.24,46.19 L47.06,47.00 L47.00,48.03 L47.00,59.97 L47.06,61.00 L47.24,61.81 L47.55,62.41 L47.98,62.80 L48.53,62.97 L49.20,62.93 L49.99,62.68 L50.91,62.22 L61.15,56.25 L61.99,55.68 L62.59,55.12 L62.95,54.56 L63.08,54.00 L62.95,53.44 L62.59,52.88 L61.99,52.32 L61.15,51.75 Z" />
 </vector>

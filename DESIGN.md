@@ -45,7 +45,7 @@ No all-caps tracking tricks. Log and command blocks are the only places where mo
 - Screens become two-column workbenches at 960 px and wider (TWO_PANE_BREAKPOINT): options on the left, a command preview, validation and primary action on the right. On narrow windows the preview follows the options.
 - The workbench content is clamped to a maximum width of 1560 px (WORKBENCH_MAX_WIDTH) and centered, with side padding that adapts (28 px wide, 16 px narrow).
 - On windows narrower than 440 px available width (STACK_FIELDS_BREAKPOINT), option fields stack vertically instead of side-by-side to prevent overlap.
-- The header shows the monogram "FS" on narrow windows; on wide windows the full title and theme button are shown.
+- The header shows the brand mark on narrow windows; on wide windows the rail shows the brand mark and the header shows the full title and theme button.
 - Surfaces are 16 dp rounded cards with a 1 dp `outlineVariant` border and no shadow, except the command preview which sits one elevation higher through color, not shadow.
 - Inputs and dropdowns are 12 dp rounded. Pills are reserved for state chips, never for whole forms.
 - Each option group is a collapsible section. Collapsed sections keep a one-line summary of the active settings, so a glance down the column tells the whole recipe.
@@ -57,7 +57,7 @@ No all-caps tracking tricks. Log and command blocks are the only places where mo
 - Every data surface has empty, loading and error states. A missing tool is a banner with a direct path to Settings, not a disabled button with no explanation.
 - Every interactive control is wired. There are no "coming soon" controls.
 - No em dashes in interface text. Use commas, periods, colons or parentheses.
-- No invented counters, performance claims, testimonials or logos. The mark is the product name set in serif type plus an "FS" monogram in the rail.
+- No invented counters, performance claims or testimonials. The brand mark is a chrome-free film frame with a rounded play triangle on a copper tile, drawn from `docs/brand/ffmpeg-studio-mark.svg`; the product name is set in serif type beside it in the rail.
 
 ## Platform implementation
 

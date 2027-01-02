@@ -1,5 +1,7 @@
 # FFmpeg Studio
 
+<img src="docs/brand/ffmpeg-studio-icon-128.png" alt="FFmpeg Studio logo" width="96" align="right">
+
 FFmpeg Studio is a local media workbench for converting, combining and splitting files with FFmpeg, plus downloading media with yt-dlp on Windows desktop. The Windows desktop app is native Rust built with egui and eframe. The Android app is Kotlin with Jetpack Compose Material 3. Both share the Workshop Paper design language and the same Convert, Combine, Split, Jobs and Settings screens; Download is Windows desktop only and Android has no yt-dlp code.
 
 Repository: https://github.com/cyberlog69/ffmpeg-studio

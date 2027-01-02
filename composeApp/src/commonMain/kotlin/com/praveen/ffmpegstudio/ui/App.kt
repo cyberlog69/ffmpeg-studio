@@ -226,7 +226,7 @@ private fun TopHeader(state: StudioState, controller: AppController, compact: Bo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (compact) {
-            Monogram(size = 38.dp)
+            BrandMark(size = 38.dp)
             Spacer(Modifier.width(10.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -287,12 +287,6 @@ private fun TopHeader(state: StudioState, controller: AppController, compact: Bo
                 tint = colors.onSurface,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Icon(
-            imageVector = Icons.Rounded.Movie,
-            contentDescription = "FFmpeg Studio",
-            tint = colors.primary,
-        )
     }
 }
 
@@ -322,7 +316,7 @@ private fun StudioRail(selected: AppTab, running: Int, onSelect: (AppTab) -> Uni
         modifier = Modifier.width(96.dp).fillMaxHeight(),
     ) {
         Column(Modifier.fillMaxSize().padding(top = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Monogram(size = 44.dp)
+            BrandMark(size = 44.dp)
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "FFmpeg Studio",

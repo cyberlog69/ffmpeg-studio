@@ -338,15 +338,34 @@ pub fn focus_ring(ui: &Ui, resp: &Response, rect: Rect, radius: f32, p: &Palette
 
 pub fn monogram(ui: &mut Ui, p: &Palette, size: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), Sense::hover());
-    let radius = size * 0.28;
-    ui.painter().rect_filled(rect, radius, p.primary);
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        "FS",
-        serif(size * 0.36),
+    let painter = ui.painter();
+    let k = size / 108.0;
+    let at = |x: f32, y: f32| egui::pos2(rect.left() + x * k, rect.top() + y * k);
+    painter.rect_filled(rect, 27.0 * k, p.primary);
+    painter.rect_filled(
+        Rect::from_min_max(at(27.0, 35.0), at(81.0, 73.0)),
+        6.0 * k,
         p.on_primary,
     );
+    for row in [40.5_f32, 51.0, 61.5] {
+        for col in [31.0_f32, 73.5] {
+            painter.rect_filled(
+                Rect::from_min_max(at(col, row), at(col + 3.5, row + 6.0)),
+                1.0 * k,
+                p.primary,
+            );
+        }
+    }
+    let play = vec![
+        at(50.91, 45.78), at(49.99, 45.32), at(49.20, 45.07), at(48.53, 45.03),
+        at(47.98, 45.20), at(47.55, 45.59), at(47.24, 46.19), at(47.06, 47.00),
+        at(47.00, 48.03), at(47.00, 59.97), at(47.06, 61.00), at(47.24, 61.81),
+        at(47.55, 62.41), at(47.98, 62.80), at(48.53, 62.97), at(49.20, 62.93),
+        at(49.99, 62.68), at(50.91, 62.22), at(61.15, 56.25), at(61.99, 55.68),
+        at(62.59, 55.12), at(62.95, 54.56), at(63.08, 54.00), at(62.95, 53.44),
+        at(62.59, 52.88), at(61.99, 52.32), at(61.15, 51.75),
+    ];
+    painter.add(egui::Shape::convex_polygon(play, p.primary, Stroke::NONE));
 }
 
 pub fn divider(ui: &mut Ui, p: &Palette) {
